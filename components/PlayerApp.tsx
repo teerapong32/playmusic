@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { ArrowLeft, Loader2, Music2, Radio, Volume2, Repeat } from "lucide-react";
+import { ArrowLeft, Loader2, Music2, Radio, Volume2, Repeat, Play } from "lucide-react";
 
 type Room = {
   id: string;
@@ -232,7 +232,7 @@ export default function PlayerApp() {
   }, [roomId]);
 
   const advance = useCallback(async () => {
-    if (!supabase || !roomId || !room?.current_video_id || advanceLockRef.current) return;
+    if (!supabase || !roomId || advanceLockRef.current) return;
     advanceLockRef.current = true;
     try {
       const { data: nextSong, error: queueError } = await supabase
@@ -283,7 +283,7 @@ export default function PlayerApp() {
     } finally {
       advanceLockRef.current = false;
     }
-  }, [roomId, room?.current_video_id]);
+  }, [roomId]);
 
   // A video change gets a fresh YouTube player instance. Do not call
   // loadVideoById manually: the iframe may already be detached during a
@@ -499,7 +499,7 @@ export default function PlayerApp() {
     </header>
     <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
-        {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">พร้อมเปิดเพลงแล้ว</p><p className="mt-1 text-sm text-slate-500">เพิ่มเพลงจากหน้าต่างควบคุม</p></div></div>}
+        {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">{queue.length ? "มีเพลงรออยู่ในคิวแล้ว" : "พร้อมเปิดเพลงแล้ว"}</p><p className="mt-1 text-sm text-slate-500">{queue.length ? "กดปุ่มด้านล่างเพื่อเริ่มเพลงแรกในคิว" : "เพิ่มเพลงจากหน้าต่างควบคุม"}</p>{queue.length > 0 && <button type="button" onClick={() => void advance()} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-violet-400 active:scale-95"><Play size={18} fill="currentColor"/> เริ่มเพลงจากคิว</button>}</div></div>}
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div><div className="mt-1 text-xs font-semibold text-violet-300">คิวของ: {room.current_requested_by || "ไม่ระบุชื่อ"}</div></div>
