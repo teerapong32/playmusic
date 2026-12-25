@@ -315,6 +315,36 @@ export default function PlayerApp() {
     return () => { void client.removeChannel(channel); };
   }, [roomId, advance]);
 
+  // Poll as a fallback in case Supabase Realtime is delayed or unavailable.
+  // Only poll while the room is idle, so this does not interfere with active playback.
+  useEffect(() => {
+    if (!roomId || !room) return;
+    if (room.current_video_id) return;
+    let checking = false;
+    const checkForWaitingSong = async () => {
+      if (checking || advanceLockRef.current) return;
+      checking = true;
+      try {
+        const { data, error } = await supabase!
+          .from("music_queue")
+          .select("id")
+          .eq("room_id", roomId)
+          .order("added_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+        if (data) await advance();
+      } catch (error) {
+        console.error("PLAYMUSIC: ตรวจสอบเพลงที่รอเล่นไม่สำเร็จ", error);
+      } finally {
+        checking = false;
+      }
+    };
+    void checkForWaitingSong();
+    const timer = window.setInterval(() => { void checkForWaitingSong(); }, 3000);
+    return () => window.clearInterval(timer);
+  }, [roomId, room?.current_video_id, Boolean(room), advance]);
+
   // A video change gets a fresh YouTube player instance. Do not call
   // loadVideoById manually: the iframe may already be detached during a
   // React update, causing YouTube's widget API to read iframe.src from null.
