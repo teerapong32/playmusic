@@ -222,14 +222,88 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     await supabase.from("music_rooms").update({ is_playing: playing, updated_at: new Date().toISOString() }).eq("id", roomId);
     if (playing) playerRef.current?.playVideo?.(); else playerRef.current?.pauseVideo?.();
   };
+  const advanceLockRef = useRef(false);
   const nextSong = async () => {
-    if (!supabase || !roomId) return;
-    const next = queue[0];
-    if (next) {
-      await supabase.from("music_queue").delete().eq("id", next.id);
-      await supabase.from("music_rooms").update({ current_video_id: next.video_id, current_title: next.title, current_channel: next.channel, current_thumbnail: next.thumbnail, is_playing: true, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
-    } else {
-      await supabase.from("music_rooms").update({ current_video_id: null, current_title: null, current_channel: null, current_thumbnail: null, is_playing: false, position_seconds: 0, updated_at: new Date().toISOString() }).eq("id", roomId);
+    if (!supabase || !roomId || advanceLockRef.current) return;
+    advanceLockRef.current = true;
+    try {
+      // Always read the latest queue from Supabase; React state can be stale
+      // when a song ends or several devices control the same room.
+      const { data: next, error: queueError } = await supabase
+        .from("music_queue")
+        .select("*")
+        .eq("room_id", roomId)
+        .order("added_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (queueError) throw queueError;
+
+      if (!next) {
+        const { error } = await supabase.from("music_rooms").update({
+          current_video_id: null,
+          current_title: null,
+          current_channel: null,
+          current_thumbnail: null,
+          current_requested_by: null,
+          is_playing: false,
+          position_seconds: 0,
+          updated_at: new Date().toISOString()
+        }).eq("id", roomId);
+        if (error) throw error;
+        setRoom(previous => previous ? { ...previous, current_video_id: null, current_title: null,
+          current_channel: null, current_thumbnail: null, current_requested_by: null,
+          is_playing: false, position_seconds: 0 } : previous);
+        return;
+      }
+
+      // Delete only the one row being promoted to NOW PLAYING.
+      const { data: claimed, error: deleteError } = await supabase.from("music_queue")
+        .delete()
+        .eq("id", next.id)
+        .eq("room_id", roomId)
+        .select("id");
+      if (deleteError) throw deleteError;
+      if (!claimed?.length) {
+        await loadRoom();
+        return;
+      }
+
+      const { error: roomError } = await supabase.from("music_rooms").update({
+        current_video_id: next.video_id,
+        current_title: next.title,
+        current_channel: next.channel,
+        current_thumbnail: next.thumbnail,
+        current_requested_by: next.requested_by || null,
+        is_playing: true,
+        position_seconds: 0,
+        updated_at: new Date().toISOString()
+      }).eq("id", roomId);
+
+      if (roomError) {
+        // Restore the row if promoting it to the current song failed.
+        await supabase.from("music_queue").insert({
+          id: next.id,
+          room_id: roomId,
+          video_id: next.video_id,
+          title: next.title,
+          channel: next.channel,
+          thumbnail: next.thumbnail,
+          requested_by: next.requested_by || "",
+          added_at: next.added_at
+        });
+        throw roomError;
+      }
+
+      setQueue(previous => previous.filter(song => song.id !== next.id));
+      setRoom(previous => previous ? { ...previous, current_video_id: next.video_id,
+        current_title: next.title, current_channel: next.channel,
+        current_thumbnail: next.thumbnail, current_requested_by: next.requested_by || null,
+        is_playing: true, position_seconds: 0 } : previous);
+    } catch (error) {
+      console.error("PLAYMUSIC: เลื่อนคิวเพลงไม่สำเร็จ", error);
+      await loadRoom();
+    } finally {
+      advanceLockRef.current = false;
     }
   };
   const removeSong = async (id: string) => {
