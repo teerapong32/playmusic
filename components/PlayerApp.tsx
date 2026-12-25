@@ -27,6 +27,7 @@ export default function PlayerApp() {
   const [queue, setQueue] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
   const [volume, setVolume] = useState(75);
+  const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -240,6 +241,13 @@ export default function PlayerApp() {
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
         if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
       })
+      .on("broadcast", { event: "volume" }, ({ payload }) => {
+        const nextVolume = Math.max(0, Math.min(100, Number(payload?.volume ?? 75)));
+        const nextMuted = Boolean(payload?.muted);
+        setVolume(nextVolume);
+        setMuted(nextMuted);
+        playerRef.current?.setVolume?.(nextMuted ? 0 : nextVolume);
+      })
       .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
         client.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
           .then(({ data }) => { if (data) setQueue(data as Song[]); });
@@ -385,7 +393,7 @@ export default function PlayerApp() {
       iframe.setAttribute("mozallowfullscreen", "true");
     }
     setReady(true);
-    event.target.setVolume(volume);
+    event.target.setVolume(muted ? 0 : volume);
     if (room?.is_playing && !isIOS) {
       event.target.playVideo();
       window.setTimeout(() => {
@@ -579,7 +587,7 @@ export default function PlayerApp() {
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div><div className="mt-1 text-xs font-semibold text-violet-300">คิวของ: {room.current_requested_by || "ไม่ระบุชื่อ"}</div></div>
-        <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
+        <div className="flex items-center gap-2 text-sm text-slate-400"><button type="button" className="rounded-lg p-1.5 hover:bg-white/10" onClick={()=>{const next=!muted;setMuted(next);playerRef.current?.setVolume?.(next?0:volume);}} aria-label={muted?"เปิดเสียง":"ปิดเสียง"}>{muted?<VolumeX size={18}/>:<Volume2 size={18}/>}</button><input aria-label="ระดับเสียง" className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); if(!muted) playerRef.current?.setVolume?.(v); }}/></div>
       </div>
       <div className="mt-3 rounded-2xl border border-white/10 bg-white/[.04] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
