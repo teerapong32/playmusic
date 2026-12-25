@@ -135,40 +135,18 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     try {
       const item = { room_id: roomId, video_id: song.id, title: song.title, channel: song.channel, thumbnail: song.thumbnail, requested_by: requestedBy };
 
-      // If the room is idle, make the selected song the current track.
-      if (!room?.current_video_id) {
-        const nextRoomState = {
-          current_video_id: song.id,
-          current_title: song.title,
-          current_channel: song.channel,
-          current_thumbnail: song.thumbnail,
-          current_requested_by: requestedBy,
-          is_playing: true,
-          position_seconds: 0,
-          updated_at: new Date().toISOString()
-        };
-        const { data, error } = await supabase
-          .from("music_rooms")
-          .update(nextRoomState)
-          .eq("id", roomId)
-          .select("*")
-          .maybeSingle();
-        if (error) throw new Error("เพิ่มเพลงแรกไม่สำเร็จ: " + error.message);
-        if (!data) throw new Error("ไม่พบห้องเพลงหรือไม่มีสิทธิ์แก้ไขห้องใน Supabase");
-        setRoom(data as Room);
-      } else {
-        const { data, error } = await supabase
-          .from("music_queue")
-          .insert(item)
-          .select("*")
-          .single();
-        if (error) throw new Error("เพิ่มเพลงเข้าคิวไม่สำเร็จ: " + error.message);
-        if (!data) throw new Error("Supabase ไม่ส่งข้อมูลยืนยันการเพิ่มเพลง");
-        setQueue(previous => previous.some(existing => existing.id === data.id) ? previous : [...previous, data as Song]);
-      }
+      // Every requested song, including the first one, must wait in the queue.
+      // Never write the current track from this add action.
+      const { data, error } = await supabase
+        .from("music_queue")
+        .insert(item)
+        .select("*")
+        .single();
+      if (error) throw new Error("เพิ่มเพลงเข้าคิวไม่สำเร็จ: " + error.message);
+      if (!data) throw new Error("Supabase ไม่ส่งข้อมูลยืนยันการเพิ่มเพลง");
+      setQueue(previous => previous.some(existing => existing.id === data.id) ? previous : [...previous, data as Song]);
 
-      // Keep search results visible after adding; the first song becomes current,
-      // and later songs are appended to the upcoming queue.
+      // Keep search results visible after adding; all songs are appended to the queue.
       setAddedSongIds(previous => previous.includes(song.id) ? previous : [...previous, song.id]);
     } catch (error) {
       alert(error instanceof Error ? error.message : "เพิ่มเพลงไม่สำเร็จ กรุณาลองอีกครั้ง");
