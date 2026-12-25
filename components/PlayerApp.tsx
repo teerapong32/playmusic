@@ -96,6 +96,7 @@ export default function PlayerApp() {
 
   useEffect(() => {
     const videoId = room?.current_video_id;
+    if (showScore) return;
     if (!announcementPrefsLoaded || !videoId || !room?.is_playing) {
       if (!videoId) lastAnnouncedVideoRef.current = null;
       return;
@@ -118,7 +119,7 @@ export default function PlayerApp() {
     if (thaiVoice) utterance.voice = thaiVoice;
     window.speechSynthesis.cancel();
     window.speechSynthesis.speak(utterance);
-  }, [room?.current_video_id, room?.current_title, room?.current_requested_by, room?.is_playing, announcementPrefsLoaded, announcementsEnabled]);
+  }, [room?.current_video_id, room?.current_title, room?.current_requested_by, room?.is_playing, announcementPrefsLoaded, announcementsEnabled, showScore]);
 
   // Announce newly added queue items immediately, not only when playback starts.
   // Existing queue rows on initial page load are intentionally not announced.
@@ -136,7 +137,7 @@ export default function PlayerApp() {
         const song = payload.new as Song;
         if (!song?.id || announcedQueueIdsRef.current.has(song.id)) return;
         announcedQueueIdsRef.current.add(song.id);
-        if (!announcementPrefsLoaded || !announcementsEnabled || !("speechSynthesis" in window)) return;
+        if (showScore || !announcementPrefsLoaded || !announcementsEnabled || !("speechSynthesis" in window)) return;
 
         const title = (song.title || "เพลงใหม่").trim();
         const requester = (song.requested_by || "").trim();
@@ -154,7 +155,7 @@ export default function PlayerApp() {
       })
       .subscribe();
     return () => { void client.removeChannel(channel); };
-  }, [roomId, announcementPrefsLoaded, announcementsEnabled]);
+  }, [roomId, announcementPrefsLoaded, announcementsEnabled, showScore]);
 
   const testAnnouncement = () => {
     if (!("speechSynthesis" in window)) {
