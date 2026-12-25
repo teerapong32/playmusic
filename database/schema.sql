@@ -1,0 +1,52 @@
+-- PLAYMUSIC shared rooms + queue
+-- Run this script in Supabase SQL Editor.
+create extension if not exists pgcrypto;
+
+create table if not exists public.music_rooms (
+  id uuid primary key default gen_random_uuid(),
+  name text not null default 'My Music Room',
+  current_video_id text,
+  current_title text,
+  current_channel text,
+  current_thumbnail text,
+  current_requested_by text,
+  is_playing boolean not null default false,
+  position_seconds integer not null default 0,
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.music_queue (
+  id uuid primary key default gen_random_uuid(),
+  room_id uuid not null references public.music_rooms(id) on delete cascade,
+  video_id text not null,
+  title text not null,
+  channel text not null default '',
+  thumbnail text not null default '',
+  requested_by text not null default '',
+  added_at timestamptz not null default now()
+);
+
+create index if not exists music_queue_room_added_idx on public.music_queue(room_id, added_at);
+alter table public.music_rooms enable row level security;
+alter table public.music_queue enable row level security;
+
+-- MVP room links act as bearer links. Anyone with the room UUID can manage its queue.
+-- For a public production launch, replace these policies with authenticated membership
+-- and rate-limited server-side RPCs.
+drop policy if exists "rooms readable" on public.music_rooms;
+create policy "rooms readable" on public.music_rooms for select to anon, authenticated using (true);
+drop policy if exists "rooms create" on public.music_rooms;
+create policy "rooms create" on public.music_rooms for insert to anon, authenticated with check (true);
+drop policy if exists "rooms update" on public.music_rooms;
+create policy "rooms update" on public.music_rooms for update to anon, authenticated using (true) with check (true);
+
+drop policy if exists "queue readable" on public.music_queue;
+create policy "queue readable" on public.music_queue for select to anon, authenticated using (true);
+drop policy if exists "queue insert" on public.music_queue;
+create policy "queue insert" on public.music_queue for insert to anon, authenticated with check (true);
+drop policy if exists "queue delete" on public.music_queue;
+create policy "queue delete" on public.music_queue for delete to anon, authenticated using (true);
+
+alter publication supabase_realtime add table public.music_rooms;
+alter publication supabase_realtime add table public.music_queue;

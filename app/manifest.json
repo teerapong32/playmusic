@@ -1,0 +1,13 @@
+{
+  "name": "PLAYMUSIC",
+  "short_name": "PLAYMUSIC",
+  "description": "Shared YouTube music player and remote",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#080b14",
+  "theme_color": "#080b14",
+  "icons": [],
+  "display_override": [
+    "browser"
+  ]
+}
