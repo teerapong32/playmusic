@@ -52,7 +52,23 @@ export default function PlayerApp() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const scoreTimerRef = useRef<number | null>(null);
+  const scorePopupTimerRef = useRef<number | null>(null);
   const pitchSamplesRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    if (scorePopupTimerRef.current !== null) window.clearTimeout(scorePopupTimerRef.current);
+    if (!showScore) return;
+    scorePopupTimerRef.current = window.setTimeout(() => {
+      setShowScore(false);
+      scorePopupTimerRef.current = null;
+    }, 10000);
+    return () => {
+      if (scorePopupTimerRef.current !== null) {
+        window.clearTimeout(scorePopupTimerRef.current);
+        scorePopupTimerRef.current = null;
+      }
+    };
+  }, [showScore, finalScore]);
   const voicedSamplesRef = useRef(0);
   const totalSamplesRef = useRef(0);
 
