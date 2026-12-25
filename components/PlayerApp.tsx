@@ -385,10 +385,10 @@ export default function PlayerApp() {
         <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
       </div>
       <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อมีเพลงใหม่เข้าคิว ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงทันที และจะประกาศอีกครั้งเมื่อเริ่มเล่น" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
-      <p className="mt-2 text-xs text-slate-500">เพลงจากคิวเล่นเพียง 1 รอบ เมื่อจบแล้วจะลบเพลงนั้นออกจากคิวทันที และเล่นเพลงถัดไป</p>
+      <p className="mt-2 text-xs text-slate-500">เมื่อเริ่มเล่น เพลงจะย้ายออกจากคิวรอ เหลือเฉพาะเพลงที่จะเล่นต่อ เพลงที่เหลือจะไม่ถูกล้าง</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
-          <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · เพลงที่กำลังเล่นจะถูกนำออกเมื่อเล่นจบ</p></div>
+          <div><h2 className="flex items-center gap-2 font-bold"><Radio size={17} className="text-violet-300"/> เพลงที่จะเล่นต่อ</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงในคิว · แสดงเฉพาะเพลงที่รอเล่น เพลงปัจจุบันแยกอยู่ด้านบน</p></div>
           <span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">UP NEXT</span>
         </div>
         {queue.length ? <ol className="space-y-2">{queue.map((song,index)=><li key={song.id} className="flex min-w-0 items-center gap-3 rounded-xl bg-black/20 p-2.5">
