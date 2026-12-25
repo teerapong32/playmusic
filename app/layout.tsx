@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Prompt } from "next/font/google";
 import "./globals.css";
+import { ServiceWorkerCleanup } from "@/components/ServiceWorkerCleanup";
 
 const prompt = Prompt({
   subsets: ["thai", "latin"],
@@ -15,5 +16,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="th"><body className={prompt.className}>{children}</body></html>;
+  return <html lang="th"><body className={prompt.className}>{children}<ServiceWorkerCleanup /></body></html>;
 }
