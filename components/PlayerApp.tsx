@@ -42,6 +42,17 @@ export default function PlayerApp() {
   const endedLockRef = useRef(false);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
+  const [micEnabled, setMicEnabled] = useState(false);
+  const [micError, setMicError] = useState("");
+  const [finalScore, setFinalScore] = useState<number | null>(null);
+  const [showScore, setShowScore] = useState(false);
+  const micStreamRef = useRef<MediaStream | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const scoreTimerRef = useRef<number | null>(null);
+  const pitchSamplesRef = useRef<number[]>([]);
+  const voicedSamplesRef = useRef(0);
+  const totalSamplesRef = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!supabase || !roomId) { setLoading(false); return; }
@@ -306,9 +317,98 @@ export default function PlayerApp() {
       setBlocked(true);
     }
   };
+  const stopMicAnalysis = useCallback(() => {
+    if (scoreTimerRef.current !== null) window.clearInterval(scoreTimerRef.current);
+    scoreTimerRef.current = null;
+    micStreamRef.current?.getTracks().forEach(track => track.stop());
+    micStreamRef.current = null;
+    void audioContextRef.current?.close();
+    audioContextRef.current = null;
+    analyserRef.current = null;
+    setMicEnabled(false);
+  }, []);
+
+  const startMicAnalysis = async () => {
+    setMicError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMicError("เบราว์เซอร์นี้ไม่รองรับไมโครโฟน กรุณาใช้ Chrome หรือ Edge ผ่าน HTTPS");
+      return;
+    }
+    try {
+      stopMicAnalysis();
+      pitchSamplesRef.current = [];
+      voicedSamplesRef.current = 0;
+      totalSamplesRef.current = 0;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+      const context = new AudioContextClass();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 4096;
+      context.createMediaStreamSource(stream).connect(analyser);
+      micStreamRef.current = stream;
+      audioContextRef.current = context;
+      analyserRef.current = analyser;
+      await context.resume();
+      setMicEnabled(true);
+      scoreTimerRef.current = window.setInterval(() => {
+        const node = analyserRef.current;
+        if (!node) return;
+        const data = new Float32Array(node.fftSize);
+        node.getFloatTimeDomainData(data);
+        let energy = 0;
+        for (let i = 0; i < data.length; i++) energy += data[i] * data[i];
+        const rms = Math.sqrt(energy / data.length);
+        totalSamplesRef.current += 1;
+        if (rms < 0.012) return;
+        let bestLag = 0, bestCorrelation = 0;
+        const minLag = Math.floor(context.sampleRate / 1000);
+        const maxLag = Math.min(Math.floor(context.sampleRate / 70), data.length / 2);
+        for (let lag = minLag; lag <= maxLag; lag += 1) {
+          let corr = 0;
+          for (let i = 0; i < data.length - lag; i += 4) corr += data[i] * data[i + lag];
+          if (corr > bestCorrelation) { bestCorrelation = corr; bestLag = lag; }
+        }
+        if (bestLag && bestCorrelation > 0.5) {
+          const hz = context.sampleRate / bestLag;
+          if (hz >= 70 && hz <= 1000) {
+            pitchSamplesRef.current.push(hz);
+            voicedSamplesRef.current += 1;
+          }
+        }
+      }, 100);
+    } catch (error) {
+      setMicError(error instanceof Error ? error.message : "เปิดไมโครโฟนไม่สำเร็จ");
+      stopMicAnalysis();
+    }
+  };
+
+  const finishScore = () => {
+    const pitches = pitchSamplesRef.current;
+    const voicedRatio = totalSamplesRef.current ? voicedSamplesRef.current / totalSamplesRef.current : 0;
+    let stability = 0;
+    if (pitches.length > 4) {
+      const logs = pitches.map(value => Math.log2(value));
+      const mean = logs.reduce((sum, value) => sum + value, 0) / logs.length;
+      const variance = logs.reduce((sum, value) => sum + (value - mean) ** 2, 0) / logs.length;
+      stability = Math.max(0, 1 - Math.sqrt(variance) * 2.2);
+    }
+    const score = Math.round(Math.max(0, Math.min(100, (voicedRatio * 45) + (stability * 55))));
+    stopMicAnalysis();
+    setFinalScore(score);
+    setShowScore(true);
+    if (announcementsEnabled && "speechSynthesis" in window) {
+      const utterance = new SpeechSynthesisUtterance("จบเพลงแล้ว คะแนนความนิ่งของเสียงร้อง " + score + " คะแนน จากหนึ่งร้อยคะแนน");
+      utterance.lang = "th-TH";
+      utterance.rate = 0.92;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    }
+  };
+
   const handleEnded = useCallback(() => {
     if (endedLockRef.current) return;
     endedLockRef.current = true;
+    if (micEnabled) finishScore();
     if (continuous) {
       void advance();
     } else {
@@ -318,7 +418,7 @@ export default function PlayerApp() {
       }).eq("id", roomId);
       setRoom(prev => prev ? { ...prev, is_playing: false, position_seconds: 0 } : prev);
     }
-  }, [continuous, advance, roomId]);
+  }, [continuous, advance, roomId, micEnabled]);
 
   const onEnd: YouTubeProps["onEnd"] = () => { handleEnded(); };
   const onStateChange: YouTubeProps["onStateChange"] = event => {
@@ -379,6 +479,15 @@ export default function PlayerApp() {
         <div className="min-w-0"><div className="truncate font-bold">{room.current_title || "ยังไม่มีเพลงที่กำลังเล่น"}</div><div className="mt-1 truncate text-sm text-slate-500">{room.current_channel || "PLAYMUSIC"}</div><div className="mt-1 text-xs font-semibold text-violet-300">คิวของ: {room.current_requested_by || "ไม่ระบุชื่อ"}</div></div>
         <label className="flex items-center gap-2 text-sm text-slate-400"><Volume2 size={17}/><input className="range w-28" type="range" min="0" max="100" value={volume} onChange={e => { const v=Number(e.target.value); setVolume(v); playerRef.current?.setVolume?.(v); }}/></label>
       </div>
+      <div className="mt-3 rounded-2xl border border-white/10 bg-white/[.04] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-bold">คะแนนเสียงร้องจริง</h2><p className="mt-1 text-xs text-slate-400">เปิดไมโครโฟนก่อนร้อง ระบบวิเคราะห์ระดับเสียงและความสม่ำเสมอของเสียง</p></div>
+          <button type="button" onClick={micEnabled ? stopMicAnalysis : startMicAnalysis} className={"rounded-xl px-4 py-2.5 text-sm font-semibold " + (micEnabled ? "bg-rose-500/20 text-rose-200" : "bg-violet-500 text-white")}>{micEnabled ? "ปิดไมโครโฟน" : "เริ่มจับเสียงร้อง"}</button>
+        </div>
+        {micEnabled && <p className="mt-2 text-xs text-emerald-300">● กำลังวิเคราะห์เสียงจากไมโครโฟน</p>}
+        {micError && <p className="mt-2 text-xs text-rose-300">{micError}</p>}
+        <p className="mt-2 text-[11px] text-amber-200/80">หมายเหตุ: คะแนนระยะนี้วัดความต่อเนื่องและความนิ่งของเสียง ไม่ใช่ความตรงกับทำนองต้นฉบับ เพราะยังไม่มีชุดโน้ตอ้างอิงของแต่ละเพลง</p>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-white/10 bg-white/[.04] p-3">
         <button type="button" aria-pressed={announcementsEnabled} onClick={() => setAnnouncementsEnabled(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (announcementsEnabled ? "border-violet-300/40 bg-violet-500/15 text-violet-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Volume2 size={17}/> เสียงประกาศ {announcementsEnabled ? "เปิด" : "ปิด"}</button>
         <button type="button" onClick={testAnnouncement} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-black/20 px-4 py-3 text-sm font-semibold text-slate-200 hover:bg-white/10">ทดสอบเสียง</button>
@@ -397,6 +506,14 @@ export default function PlayerApp() {
           <div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel || "YouTube"}</div><div className="mt-1 text-[11px] font-semibold text-violet-300">ขอโดย: {song.requested_by || "ไม่ระบุชื่อ"}</div></div>
         </li>)}</ol> : <div className="rounded-xl border border-dashed border-white/10 py-6 text-center"><Music2 className="mx-auto text-slate-600" size={24}/><p className="mt-2 text-sm text-slate-400">ยังไม่มีเพลงถัดไป</p><p className="mt-1 text-xs text-slate-600">เพิ่มเพลงจากหน้าควบคุม เพลงจะแสดงที่นี่อัตโนมัติ</p></div>}
       </div>
+      {showScore && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label="ผลคะแนนเสียงร้อง">
+        <div className="w-full max-w-md rounded-3xl border border-violet-300/30 bg-[#111629] p-7 text-center shadow-2xl">
+          <div className="text-sm font-semibold tracking-widest text-violet-300">ผลการร้องเพลง</div>
+          <div className="mt-3 text-7xl font-black text-white">{finalScore}<span className="text-2xl text-slate-400">/100</span></div>
+          <p className="mt-3 text-sm text-slate-300">คะแนนความนิ่งและความต่อเนื่องของเสียงร้อง</p>
+          <button type="button" onClick={() => setShowScore(false)} className="mt-6 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white">ปิดผลคะแนน</button>
+        </div>
+      </div>}
       {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
         {isIOS
           ? "iPhone/iPad: Safari อาจหยุดเสียงเมื่อสลับแอปหรือล็อกหน้าจอ ซึ่งเว็บไม่สามารถบังคับให้เล่นเบื้องหลังได้ กรุณาเริ่มเพลงด้วยปุ่มด้านล่าง และหากเครื่องเล่นมีตัวเลือก Picture in Picture ให้เปิดก่อนสลับแอป"
