@@ -45,6 +45,8 @@ export default function PlayerApp() {
   const [micEnabled, setMicEnabled] = useState(false);
   const [micError, setMicError] = useState("");
   const [finalScore, setFinalScore] = useState<number | null>(null);
+  const [scoreMode, setScoreMode] = useState<"mic" | "lucky">("lucky");
+  const [rewardTitle, setRewardTitle] = useState("");
   const [showScore, setShowScore] = useState(false);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -406,10 +408,33 @@ export default function PlayerApp() {
     }
   };
 
+  const finishLuckyReward = () => {
+    const rewards = [
+      { title: "รางวัลเสียงทอง", min: 90, max: 100 },
+      { title: "รางวัลนักร้องดาวรุ่ง", min: 82, max: 96 },
+      { title: "รางวัลขวัญใจผู้ฟัง", min: 75, max: 95 },
+      { title: "รางวัลร้องเพลิน", min: 70, max: 90 },
+      { title: "รางวัลกำลังใจ", min: 65, max: 88 }
+    ];
+    const reward = rewards[Math.floor(Math.random() * rewards.length)];
+    const score = Math.floor(Math.random() * (reward.max - reward.min + 1)) + reward.min;
+    setScoreMode("lucky");
+    setRewardTitle(reward.title);
+    setFinalScore(score);
+    setShowScore(true);
+    if (announcementsEnabled && "speechSynthesis" in window) {
+      const utterance = new SpeechSynthesisUtterance("จบเพลงแล้ว ขอแสดงความยินดี คุณได้รับ" + reward.title + " คะแนนรางวัล " + score + " คะแนน");
+      utterance.lang = "th-TH";
+      utterance.rate = 0.92;
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(utterance);
+    }
+  };
+
   const handleEnded = useCallback(() => {
     if (endedLockRef.current) return;
     endedLockRef.current = true;
-    if (micEnabled) finishScore();
+    if (micEnabled) { setScoreMode("mic"); finishScore(); } else { finishLuckyReward(); }
     if (continuous) {
       void advance();
     } else {
@@ -509,9 +534,9 @@ export default function PlayerApp() {
       </div>
       {showScore && <div className="fixed inset-0 z-[100] grid place-items-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label="ผลคะแนนเสียงร้อง">
         <div className="w-full max-w-md rounded-3xl border border-violet-300/30 bg-[#111629] p-7 text-center shadow-2xl">
-          <div className="text-sm font-semibold tracking-widest text-violet-300">ผลการร้องเพลง</div>
+          <div className="text-sm font-semibold tracking-widest text-violet-300">{scoreMode === "mic" ? "ผลคะแนนเสียงร้อง" : "รางวัลพิเศษประจำเพลง"}</div>
           <div className="mt-3 text-7xl font-black text-white">{finalScore}<span className="text-2xl text-slate-400">/100</span></div>
-          <p className="mt-3 text-sm text-slate-300">คะแนนความนิ่งและความต่อเนื่องของเสียงร้อง</p>
+          <p className="mt-3 text-sm text-slate-300">{scoreMode === "mic" ? "คะแนนวิเคราะห์เสียงจากไมโครโฟน" : rewardTitle + " · สุ่มมอบรางวัลเมื่อไม่มีไมโครโฟน"}</p>
           <button type="button" onClick={() => setShowScore(false)} className="mt-6 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white">ปิดผลคะแนน</button>
         </div>
       </div>}
