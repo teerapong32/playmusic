@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
-import { Search, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
+import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
 
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
 type Room = { id: string; name: string; genre?: string; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
