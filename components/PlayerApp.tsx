@@ -285,6 +285,36 @@ export default function PlayerApp() {
     }
   }, [roomId]);
 
+  // If playback has ended and the room is idle, start a newly requested song automatically.
+  // The player page must remain open; browser autoplay restrictions may still require one manual Play.
+  useEffect(() => {
+    if (!supabase || !roomId) return;
+    const client = supabase;
+    const channel = client
+      .channel("music-auto-start-" + roomId)
+      .on("postgres_changes", {
+        event: "INSERT",
+        schema: "public",
+        table: "music_queue",
+        filter: "room_id=eq." + roomId
+      }, async () => {
+        const { data: latestRoom, error } = await client
+          .from("music_rooms")
+          .select("current_video_id")
+          .eq("id", roomId)
+          .maybeSingle();
+        if (error) {
+          console.error("PLAYMUSIC: ตรวจสอบสถานะห้องก่อนเริ่มเพลงไม่สำเร็จ", error);
+          return;
+        }
+        if (!latestRoom?.current_video_id) {
+          await advance();
+        }
+      })
+      .subscribe();
+    return () => { void client.removeChannel(channel); };
+  }, [roomId, advance]);
+
   // A video change gets a fresh YouTube player instance. Do not call
   // loadVideoById manually: the iframe may already be detached during a
   // React update, causing YouTube's widget API to read iframe.src from null.
