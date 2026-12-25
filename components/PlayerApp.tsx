@@ -57,19 +57,25 @@ export default function PlayerApp() {
   const pitchSamplesRef = useRef<number[]>([]);
 
   useEffect(() => {
-    if (scorePopupTimerRef.current !== null) window.clearTimeout(scorePopupTimerRef.current);
+    // Start one fresh countdown whenever the result dialog opens.
+    if (scorePopupTimerRef.current !== null) {
+      window.clearTimeout(scorePopupTimerRef.current);
+      scorePopupTimerRef.current = null;
+    }
     if (!showScore) return;
+
     scorePopupTimerRef.current = window.setTimeout(() => {
       setShowScore(false);
       scorePopupTimerRef.current = null;
-    }, 10000);
+    }, 7000);
+
     return () => {
       if (scorePopupTimerRef.current !== null) {
         window.clearTimeout(scorePopupTimerRef.current);
         scorePopupTimerRef.current = null;
       }
     };
-  }, [showScore, finalScore]);
+  }, [showScore]);
   const voicedSamplesRef = useRef(0);
   const totalSamplesRef = useRef(0);
 
