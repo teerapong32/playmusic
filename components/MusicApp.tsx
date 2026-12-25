@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
+import { QRCodeSVG } from "qrcode.react";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
 import { Search, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
 
