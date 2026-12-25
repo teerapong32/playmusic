@@ -100,19 +100,42 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
 
   useEffect(() => {
     const trimmedQuery = query.trim();
-    if (trimmedQuery.length < 3) { setResults([]); setSearchError(""); return; }
+    if (trimmedQuery.length < 3) {
+      setResults([]);
+      setSearchError("");
+      setSearching(false);
+      return;
+    }
+
     const searchText = searchMode === "karaoke" ? trimmedQuery + " คาราโอเกะ" : trimmedQuery;
+    const controller = new AbortController();
+    let active = true;
+
     const timer = setTimeout(async () => {
-      setSearching(true); setSearchError("");
+      setSearching(true);
+      setSearchError("");
       try {
-        const response = await fetch("/api/search?q=" + encodeURIComponent(searchText));
+        const response = await fetch("/api/search?q=" + encodeURIComponent(searchText), {
+          signal: controller.signal,
+          cache: "no-store"
+        });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "ค้นหาไม่สำเร็จ");
-        setResults(data.items || []);
-      } catch (e) { setSearchError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด"); setResults([]); }
-      finally { setSearching(false); }
+        if (active) setResults(Array.isArray(data.items) ? data.items : []);
+      } catch (e) {
+        if (!active || (e instanceof Error && e.name === "AbortError")) return;
+        setSearchError(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+        setResults([]);
+      } finally {
+        if (active) setSearching(false);
+      }
     }, 420);
-    return () => clearTimeout(timer);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [query, searchMode]);
 
   const createRoom = async () => {
