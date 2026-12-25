@@ -40,7 +40,6 @@ export default function PlayerApp() {
   const lastAnnouncedVideoRef = useRef<string | null>(null);
   const announcedQueueIdsRef = useRef<Set<string>>(new Set());
   const endedLockRef = useRef(false);
-  const queuePlaybackRef = useRef<{ id: string; videoId: string } | null>(null);
   const playerRef = useRef<any>(null);
   const advanceLockRef = useRef(false);
 
@@ -220,73 +219,54 @@ export default function PlayerApp() {
 
   const advance = useCallback(async () => {
     if (!supabase || !roomId || !room?.current_video_id || advanceLockRef.current) return;
-
-    // Lock immediately: YouTube onEnd and the 2-second timer can fire together.
     advanceLockRef.current = true;
     try {
       const { data: nextSong, error: queueError } = await supabase
-        .from("music_queue")
-        .select("*")
-        .eq("room_id", roomId)
-        .order("added_at", { ascending: true })
-        .limit(1)
-        .maybeSingle();
-
+        .from("music_queue").select("*").eq("room_id", roomId)
+        .order("added_at", { ascending: true }).limit(1).maybeSingle();
       if (queueError) throw queueError;
 
-      if (nextSong) {
-        // Keep this queue row only while its song is playing once.
-        const { error: roomError } = await supabase.from("music_rooms").update({
-          current_video_id: nextSong.video_id,
-          current_title: nextSong.title,
-          current_channel: nextSong.channel,
-          current_thumbnail: nextSong.thumbnail,
-          current_requested_by: nextSong.requested_by || null,
-          is_playing: true,
-          position_seconds: 0,
-          updated_at: new Date().toISOString()
+      if (!nextSong) {
+        const { error } = await supabase.from("music_rooms").update({
+          current_video_id: null, current_title: null, current_channel: null,
+          current_thumbnail: null, current_requested_by: null, is_playing: false,
+          position_seconds: 0, updated_at: new Date().toISOString()
         }).eq("id", roomId);
-        if (roomError) throw roomError;
-
-        setRoom(prev => prev ? {
-          ...prev,
-          current_video_id: nextSong.video_id,
-          current_title: nextSong.title,
-          current_channel: nextSong.channel,
-          current_thumbnail: nextSong.thumbnail,
-          current_requested_by: nextSong.requested_by || null,
-          is_playing: true,
-          position_seconds: 0
-        } : prev);
-
-        queuePlaybackRef.current = { id: nextSong.id, videoId: nextSong.video_id };
-      } else {
-        const { error: roomError } = await supabase.from("music_rooms").update({
-          current_video_id: null,
-          current_title: null,
-          current_channel: null,
-          current_thumbnail: null,
-          current_requested_by: null,
-          is_playing: false,
-          position_seconds: 0,
-          updated_at: new Date().toISOString()
-        }).eq("id", roomId);
-        if (roomError) throw roomError;
-        setRoom(prev => prev ? {
-          ...prev,
-          current_video_id: null,
-          current_title: null,
-          current_channel: null,
-          current_thumbnail: null,
-          current_requested_by: null,
-          is_playing: false,
-          position_seconds: 0
-        } : prev);
+        if (error) throw error;
+        setRoom(prev => prev ? { ...prev, current_video_id: null, current_title: null,
+          current_channel: null, current_thumbnail: null, current_requested_by: null,
+          is_playing: false, position_seconds: 0 } : prev);
+        return;
       }
+
+      // Promote exactly one row into CURRENT and remove only that row from UP NEXT.
+      const { data: claimed, error: deleteError } = await supabase.from("music_queue")
+        .delete().eq("id", nextSong.id).eq("room_id", roomId).select("id");
+      if (deleteError) throw deleteError;
+      if (!claimed?.length) throw new Error("เพลงถัดไปถูกนำออกจากคิวโดยอุปกรณ์อื่นแล้ว");
+
+      const { error: roomError } = await supabase.from("music_rooms").update({
+        current_video_id: nextSong.video_id, current_title: nextSong.title,
+        current_channel: nextSong.channel, current_thumbnail: nextSong.thumbnail,
+        current_requested_by: nextSong.requested_by || null, is_playing: true,
+        position_seconds: 0, updated_at: new Date().toISOString()
+      }).eq("id", roomId);
+      if (roomError) {
+        await supabase.from("music_queue").insert({
+          id: nextSong.id, room_id: roomId, video_id: nextSong.video_id,
+          title: nextSong.title, channel: nextSong.channel, thumbnail: nextSong.thumbnail,
+          requested_by: nextSong.requested_by || "", added_at: nextSong.added_at
+        });
+        throw roomError;
+      }
+      setQueue(previous => previous.filter(song => song.id !== nextSong.id));
+      setRoom(prev => prev ? { ...prev, current_video_id: nextSong.video_id,
+        current_title: nextSong.title, current_channel: nextSong.channel,
+        current_thumbnail: nextSong.thumbnail, current_requested_by: nextSong.requested_by || null,
+        is_playing: true, position_seconds: 0 } : prev);
     } catch (error) {
       console.error("PLAYMUSIC: เล่นเพลงถัดไปไม่สำเร็จ", error);
     } finally {
-      // Prevent overlapping queue advances while the room is being updated.
       advanceLockRef.current = false;
     }
   }, [roomId, room?.current_video_id]);
@@ -302,14 +282,6 @@ export default function PlayerApp() {
   useEffect(() => {
     endedLockRef.current = false;
   }, [room?.current_video_id]);
-
-  useEffect(() => {
-    if (!room?.current_video_id || queuePlaybackRef.current) return;
-    const currentQueuedSong = queue[0];
-    if (currentQueuedSong?.video_id === room.current_video_id) {
-      queuePlaybackRef.current = { id: currentQueuedSong.id, videoId: currentQueuedSong.video_id };
-    }
-  }, [room?.current_video_id, queue]);
 
   const onReady: YouTubeProps["onReady"] = event => {
     playerRef.current = event.target;
@@ -337,55 +309,16 @@ export default function PlayerApp() {
   const handleEnded = useCallback(() => {
     if (endedLockRef.current) return;
     endedLockRef.current = true;
-    const queuedTrack = queuePlaybackRef.current;
-    if (queuedTrack && room?.current_video_id === queuedTrack.videoId) {
-      // A queued song is played once only. Delete its row as soon as playback ends,
-      // then continue with the next queued song (if continuous playback is enabled).
-      void (async () => {
-        try {
-          const { error } = await supabase!
-            .from("music_queue").delete().eq("id", queuedTrack.id).eq("room_id", roomId);
-          if (error) throw error;
-          setQueue(previous => previous.filter(song => song.id !== queuedTrack.id));
-          queuePlaybackRef.current = null;
-          if (continuous) {
-            await advance();
-          } else {
-            const { error: roomError } = await supabase!.from("music_rooms").update({
-              current_video_id: null,
-              current_title: null,
-              current_channel: null,
-              current_thumbnail: null,
-              current_requested_by: null,
-              is_playing: false,
-              position_seconds: 0,
-              updated_at: new Date().toISOString()
-            }).eq("id", roomId);
-            if (roomError) throw roomError;
-            setRoom(previous => previous ? {
-              ...previous,
-              current_video_id: null,
-              current_title: null,
-              current_channel: null,
-              current_thumbnail: null,
-              current_requested_by: null,
-              is_playing: false,
-              position_seconds: 0
-            } : previous);
-          }
-        } catch (error) {
-          console.error("PLAYMUSIC: ล้างเพลงที่เล่นจบจากคิวไม่สำเร็จ", error);
-          endedLockRef.current = false;
-        }
-      })();
-      return;
+    if (continuous) {
+      void advance();
+    } else {
+      // Stop the finished song but keep all upcoming songs in the queue.
+      if (supabase && roomId) void supabase.from("music_rooms").update({
+        is_playing: false, position_seconds: 0, updated_at: new Date().toISOString()
+      }).eq("id", roomId);
+      setRoom(prev => prev ? { ...prev, is_playing: false, position_seconds: 0 } : prev);
     }
-    if (continuous) void advance();
-    else {
-      if (supabase && roomId) void supabase.from("music_rooms").update({ is_playing: false, updated_at: new Date().toISOString() }).eq("id", roomId);
-      setRoom(prev => prev ? { ...prev, is_playing: false } : prev);
-    }
-  }, [room?.current_video_id, continuous, advance, roomId]);
+  }, [continuous, advance, roomId]);
 
   const onEnd: YouTubeProps["onEnd"] = () => { handleEnded(); };
   const onStateChange: YouTubeProps["onStateChange"] = event => {
