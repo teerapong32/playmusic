@@ -1,0 +1,29 @@
+{
+  "id": "/",
+  "name": "PLAYMUSIC",
+  "short_name": "PLAYMUSIC",
+  "description": "ค้นหาเพลง จัดคิว และควบคุมเครื่องเล่นจากทุกอุปกรณ์",
+  "lang": "th",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#080b14",
+  "theme_color": "#080b14",
+  "categories": [
+    "music",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "/icons/playmusic.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
