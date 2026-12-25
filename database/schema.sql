@@ -1,10 +1,11 @@
--- PLAYMUSIC shared rooms + queue
--- Run this script in Supabase SQL Editor.
+-- PLAYMUSIC Supabase database bootstrap / repair
+-- Safe to run more than once in Supabase SQL Editor.
 create extension if not exists pgcrypto;
 
 create table if not exists public.music_rooms (
   id uuid primary key default gen_random_uuid(),
   name text not null default 'My Music Room',
+  genre text not null default 'เพลงทั่วไป',
   current_video_id text,
   current_title text,
   current_channel text,
@@ -27,13 +28,21 @@ create table if not exists public.music_queue (
   added_at timestamptz not null default now()
 );
 
-create index if not exists music_queue_room_added_idx on public.music_queue(room_id, added_at);
+-- Bring older installations up to the current application schema.
+alter table public.music_rooms add column if not exists genre text not null default 'เพลงทั่วไป';
+alter table public.music_rooms add column if not exists current_requested_by text;
+alter table public.music_rooms add column if not exists position_seconds integer not null default 0;
+alter table public.music_rooms add column if not exists updated_at timestamptz not null default now();
+alter table public.music_queue add column if not exists requested_by text not null default '';
+
+create index if not exists music_queue_room_added_idx
+  on public.music_queue(room_id, added_at);
+
 alter table public.music_rooms enable row level security;
 alter table public.music_queue enable row level security;
 
--- MVP room links act as bearer links. Anyone with the room UUID can manage its queue.
--- For a public production launch, replace these policies with authenticated membership
--- and rate-limited server-side RPCs.
+-- MVP access: anyone holding a room link can read/update that room and its queue.
+-- Tighten these policies and add authenticated room membership before public production use.
 drop policy if exists "rooms readable" on public.music_rooms;
 create policy "rooms readable" on public.music_rooms for select to anon, authenticated using (true);
 drop policy if exists "rooms create" on public.music_rooms;
@@ -48,5 +57,26 @@ create policy "queue insert" on public.music_queue for insert to anon, authentic
 drop policy if exists "queue delete" on public.music_queue;
 create policy "queue delete" on public.music_queue for delete to anon, authenticated using (true);
 
-alter publication supabase_realtime add table public.music_rooms;
-alter publication supabase_realtime add table public.music_queue;
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.music_rooms to anon, authenticated;
+grant select, insert, delete on public.music_queue to anon, authenticated;
+
+-- Enable Supabase Realtime without failing if the tables are already published.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'music_rooms'
+  ) then
+    alter publication supabase_realtime add table public.music_rooms;
+  end if;
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'music_queue'
+  ) then
+    alter publication supabase_realtime add table public.music_queue;
+  end if;
+end $$;
+
+-- Tell PostgREST/Supabase API to refresh its schema cache.
+notify pgrst, 'reload schema';
