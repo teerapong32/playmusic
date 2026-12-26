@@ -10,6 +10,7 @@ type Room = {
   id: string;
   name: string;
   genre?: string;
+  play_mode?: "normal" | "karaoke";
   current_video_id: string | null;
   current_title: string | null;
   current_channel: string | null;
@@ -540,8 +541,8 @@ export default function PlayerApp() {
   const handleEnded = useCallback(() => {
     if (endedLockRef.current) return;
     endedLockRef.current = true;
-    // เพลงทั่วไปเป็นโหมดเปิดฟัง ไม่แสดงคะแนนหรือสุ่มรางวัลเมื่อเพลงจบ
-    if (room?.genre === "เพลงทั่วไป") {
+    // โหมดเพลงทั่วไปเป็นโหมดเปิดฟัง ไม่แสดงคะแนนหรือสุ่มรางวัลเมื่อเพลงจบ
+    if (room?.play_mode !== "karaoke") {
       if (micEnabled) stopMicAnalysis();
       setShowScore(false);
     } else if (micEnabled) {
