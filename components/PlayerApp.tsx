@@ -55,7 +55,7 @@ export default function PlayerApp() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const scoreTimerRef = useRef<number | null>(null);
   const scorePopupTimerRef = useRef<number | null>(null);
-  const playerSectionRef = useRef<HTMLElement | null>(null);
+  const appFullscreenRef = useRef<HTMLElement | null>(null);
   const pitchSamplesRef = useRef<number[]>([]);
 
   const closeScorePopup = useCallback(() => {
@@ -596,7 +596,9 @@ export default function PlayerApp() {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
       } else {
-        await document.documentElement.requestFullscreen();
+        const fullscreenTarget = appFullscreenRef.current;
+        if (!fullscreenTarget?.requestFullscreen) throw new Error("Fullscreen API is unavailable");
+        await fullscreenTarget.requestFullscreen();
       }
     } catch (error) {
       console.error("PLAYMUSIC fullscreen error:", error);
@@ -606,18 +608,18 @@ export default function PlayerApp() {
 
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
-    playerVars: { autoplay: 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
+    playerVars: { autoplay: 0, controls: 1, fs: 0, rel: 0, modestbranding: 1, playsinline: 1 }
   };
 
   if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
   if (!supabase || !room) return <main className="grid min-h-screen place-items-center bg-[#080b14] p-6 text-center text-slate-300"><div><Radio className="mx-auto mb-3 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลง</h1><p className="mt-2 text-sm text-slate-500">ตรวจสอบลิงก์หรือการตั้งค่า Supabase</p></div></main>;
 
-  return <main className="min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6">
+  return <main ref={appFullscreenRef} className={isFullscreen ? "h-screen w-screen overflow-y-auto bg-[#080b14] p-4 text-slate-100" : "min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6"}>
     <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4">
       <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
       <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{isFullscreen ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{isFullscreen ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
-    <section ref={playerSectionRef} className="mx-auto max-w-6xl">
+    <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
         {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">{queue.length ? "มีเพลงรออยู่ในคิวแล้ว" : "พร้อมเปิดเพลงแล้ว"}</p><p className="mt-1 text-sm text-slate-500">{queue.length ? "กดปุ่มด้านล่างเพื่อเริ่มเพลงแรกในคิว" : "เพิ่มเพลงจากหน้าต่างควบคุม"}</p>{queue.length > 0 && <button type="button" onClick={() => void advance()} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-violet-400 active:scale-95"><Play size={18} fill="currentColor"/> เริ่มเพลงจากคิว</button>}</div></div>}
       </div>
