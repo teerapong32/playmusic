@@ -71,7 +71,8 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       if (!projectUrl || !anonKey) return;
-      const endpoint = projectUrl.replace(/\\/$/, "") +
+      const baseUrl = projectUrl.endsWith("/") ? projectUrl.slice(0, -1) : projectUrl;
+      const endpoint = baseUrl + "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId);
         "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId);
       void fetch(endpoint, {
         method: "DELETE",
