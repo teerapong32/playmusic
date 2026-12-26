@@ -54,7 +54,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       supabase.from("music_rooms").select("*").eq("id", roomId).maybeSingle(),
       supabase.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
     ]);
-    if (r.data) setRoom(r.data as Room);
+    if (r.data) { setRoom(r.data as Room); setSearchMode(r.data.play_mode === "karaoke" ? "karaoke" : "normal"); }
     if (q.data) setQueue(q.data as Song[]);
     setLoadingRoom(false);
   }, [roomId]);
@@ -133,7 +133,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     const client = supabase;
     const channel = client.channel("music-room-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
-        if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
+        if (payload.new && Object.keys(payload.new).length) { setRoom(payload.new as Room); const mode = (payload.new as Room).play_mode; if (mode === "normal" || mode === "karaoke") setSearchMode(mode); }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
         client.from("music_queue").select("*").eq("room_id", roomId).order("added_at", { ascending: true })
