@@ -535,7 +535,16 @@ export default function PlayerApp() {
   const handleEnded = useCallback(() => {
     if (endedLockRef.current) return;
     endedLockRef.current = true;
-    if (micEnabled) { setScoreMode("mic"); finishScore(); } else { finishLuckyReward(); }
+    // เพลงทั่วไปเป็นโหมดเปิดฟัง ไม่แสดงคะแนนหรือสุ่มรางวัลเมื่อเพลงจบ
+    if (room?.genre === "เพลงทั่วไป") {
+      if (micEnabled) stopMicAnalysis();
+      setShowScore(false);
+    } else if (micEnabled) {
+      setScoreMode("mic");
+      finishScore();
+    } else {
+      finishLuckyReward();
+    }
     if (continuous) {
       void advance();
     } else {
@@ -545,7 +554,7 @@ export default function PlayerApp() {
       }).eq("id", roomId);
       setRoom(prev => prev ? { ...prev, is_playing: false, position_seconds: 0 } : prev);
     }
-  }, [continuous, advance, roomId, micEnabled]);
+  }, [continuous, advance, roomId, micEnabled, room?.genre, stopMicAnalysis]);
 
   const onEnd: YouTubeProps["onEnd"] = () => { handleEnded(); };
   const onStateChange: YouTubeProps["onStateChange"] = event => {
