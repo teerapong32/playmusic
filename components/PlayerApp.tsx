@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { ArrowLeft, Loader2, Music2, Radio, Volume2, VolumeX, Repeat, Play } from "lucide-react";
+import { ArrowLeft, Loader2, Music2, Radio, Volume2, VolumeX, Repeat, Play, Maximize2, Minimize2 } from "lucide-react";
 
 type Room = {
   id: string;
@@ -26,6 +26,7 @@ export default function PlayerApp() {
   const [room, setRoom] = useState<Room | null>(null);
   const [queue, setQueue] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [volume, setVolume] = useState(75);
   const [muted, setMuted] = useState(false);
   const [ready, setReady] = useState(false);
@@ -574,6 +575,25 @@ export default function PlayerApp() {
     }
   }, [room?.is_playing, ready, isIOS]);
 
+  useEffect(() => {
+    const updateFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (error) {
+      console.error("PLAYMUSIC fullscreen error:", error);
+      alert("เบราว์เซอร์ไม่อนุญาตให้เปิดเต็มจอ กรุณาลองกดอีกครั้ง");
+    }
+  };
+
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
     playerVars: { autoplay: 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
@@ -585,7 +605,7 @@ export default function PlayerApp() {
   return <main className="min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6">
     <header className="mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4">
       <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
-      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
+      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{isFullscreen ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{isFullscreen ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
     <section className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
