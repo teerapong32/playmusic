@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { useParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import { ArrowLeft, Loader2, Music2, Radio, Volume2, Repeat, Play } from "lucide-react";
+import { ArrowLeft, Loader2, Music2, Radio, Volume2, VolumeX, Repeat, Play } from "lucide-react";
 
 type Room = {
   id: string;
