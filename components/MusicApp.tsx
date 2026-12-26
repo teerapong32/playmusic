@@ -61,10 +61,11 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   useEffect(() => { loadRoom(); }, [loadRoom]);
   useEffect(() => {
     if (!remote || !roomId || !supabase) return;
-    const channel = supabase.channel("playmusic-volume-" + roomId);
+    const client = supabase;
+    const channel = client.channel("playmusic-volume-" + roomId);
     volumeChannelRef.current = channel;
     void channel.subscribe();
-    return () => { volumeChannelRef.current = null; void supabase.removeChannel(channel); };
+    return () => { volumeChannelRef.current = null; void client.removeChannel(channel); };
   }, [roomId, remote]);
 
   const sendVolume = (nextVolume: number, nextMuted = muted) => {
