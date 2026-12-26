@@ -55,7 +55,17 @@ export default function PlayerApp() {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const scoreTimerRef = useRef<number | null>(null);
   const scorePopupTimerRef = useRef<number | null>(null);
+  const playerSectionRef = useRef<HTMLElement | null>(null);
   const pitchSamplesRef = useRef<number[]>([]);
+
+  const closeScorePopup = useCallback(() => {
+    setShowScore(false);
+    // Keep the player view at the top after the score overlay closes.
+    // Fullscreen remains active because the score overlay is an in-page layer.
+    if (document.fullscreenElement) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, []);
 
   useEffect(() => {
     // Start one fresh countdown whenever the result dialog opens.
@@ -66,7 +76,7 @@ export default function PlayerApp() {
     if (!showScore) return;
 
     scorePopupTimerRef.current = window.setTimeout(() => {
-      setShowScore(false);
+      closeScorePopup();
       scorePopupTimerRef.current = null;
     }, 7000);
 
@@ -76,7 +86,7 @@ export default function PlayerApp() {
         scorePopupTimerRef.current = null;
       }
     };
-  }, [showScore]);
+  }, [showScore, closeScorePopup]);
   const voicedSamplesRef = useRef(0);
   const totalSamplesRef = useRef(0);
 
@@ -607,7 +617,7 @@ export default function PlayerApp() {
       <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
       <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{isFullscreen ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{isFullscreen ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
-    <section className="mx-auto max-w-6xl">
+    <section ref={playerSectionRef} className="mx-auto max-w-6xl">
       <div className="overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl">
         {room.current_video_id ? <YouTube key={room.current_video_id} videoId={room.current_video_id} opts={opts} onReady={onReady} onEnd={onEnd} onStateChange={onStateChange} className="aspect-video w-full"/> : <div className="grid aspect-video place-items-center bg-gradient-to-br from-violet-950/50 via-slate-950 to-cyan-950"><div className="text-center"><Music2 className="mx-auto mb-3 text-violet-200" size={48}/><p className="font-semibold">{queue.length ? "มีเพลงรออยู่ในคิวแล้ว" : "พร้อมเปิดเพลงแล้ว"}</p><p className="mt-1 text-sm text-slate-500">{queue.length ? "กดปุ่มด้านล่างเพื่อเริ่มเพลงแรกในคิว" : "เพิ่มเพลงจากหน้าต่างควบคุม"}</p>{queue.length > 0 && <button type="button" onClick={() => void advance()} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-violet-400 active:scale-95"><Play size={18} fill="currentColor"/> เริ่มเพลงจากคิว</button>}</div></div>}
       </div>
@@ -647,7 +657,7 @@ export default function PlayerApp() {
           <div className="text-sm font-semibold tracking-widest text-violet-300">{scoreMode === "mic" ? "ผลคะแนนเสียงร้อง" : "รางวัลพิเศษประจำเพลง"}</div>
           <div className="mt-3 text-7xl font-black text-white">{finalScore}<span className="text-2xl text-slate-400">/100</span></div>
           <p className="mt-3 text-sm text-slate-300">{scoreMode === "mic" ? "คะแนนวิเคราะห์เสียงจากไมโครโฟน" : rewardTitle + " · สุ่มมอบรางวัลเมื่อไม่มีไมโครโฟน"}</p>
-          <button type="button" onClick={() => setShowScore(false)} className="mt-6 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white">ปิดผลคะแนน</button>
+          <button type="button" onClick={closeScorePopup} className="mt-6 rounded-xl bg-violet-500 px-6 py-3 text-sm font-bold text-white">ปิดผลคะแนน</button>
         </div>
       </div>}
       {blocked && room.is_playing && <div className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 p-3 text-sm text-amber-200">
