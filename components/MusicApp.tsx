@@ -60,6 +60,32 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   }, [roomId]);
 
   useEffect(() => { loadRoom(); }, [loadRoom]);
+
+  // The main room window owns the room lifecycle. When that window is closed
+  // or navigated away from, invalidate the room with a keepalive request so
+  // old QR/remote links stop working even after the owner has left.
+  // Remote pages must never close the room when a guest closes their browser.
+  useEffect(() => {
+    if (remote || !roomId || !supabase) return;
+    const closeRoom = () => {
+      const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+      if (!projectUrl || !anonKey) return;
+      const endpoint = projectUrl.replace(/\\/$/, "") +
+        "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId);
+      void fetch(endpoint, {
+        method: "DELETE",
+        keepalive: true,
+        headers: {
+          apikey: anonKey,
+          Authorization: "Bearer " + anonKey,
+          Prefer: "return=minimal"
+        }
+      }).catch(error => console.warn("PLAYMUSIC: ปิดห้องหลังปิดหน้าต่างไม่สำเร็จ", error));
+    };
+    window.addEventListener("pagehide", closeRoom);
+    return () => window.removeEventListener("pagehide", closeRoom);
+  }, [roomId, remote]);
   useEffect(() => {
     if (!remote || !roomId || !supabase) return;
     const client = supabase;
