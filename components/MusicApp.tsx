@@ -133,6 +133,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     const client = supabase;
     const channel = client.channel("music-room-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
+        if (payload.eventType === "DELETE") { setRoom(null); setQueue([]); return; }
         if (payload.new && Object.keys(payload.new).length) { setRoom(payload.new as Room); const mode = (payload.new as Room).play_mode; if (mode === "normal" || mode === "karaoke") setSearchMode(mode); }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
@@ -427,7 +428,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   };
 
   if (loadingRoom) return <div className="min-h-screen grid place-items-center text-slate-400"><Loader2 className="animate-spin mr-2 inline"/> กำลังเชื่อมต่อห้องเพลง...</div>;
-  if (roomId && !room && !loadingRoom) return <main className="min-h-screen grid place-items-center p-6"><div className={card + " max-w-md p-8 text-center"}><Radio className="mx-auto mb-4 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลงนี้</h1><p className="mt-2 text-sm text-slate-400">ตรวจสอบ QR Code หรือลิงก์อีกครั้ง</p><button className={primary + " mt-5"} onClick={() => router.push("/")}>กลับหน้าหลัก</button></div></main>;
+  if (roomId && !room && !loadingRoom) return <main className="soft-grid relative grid min-h-screen place-items-center overflow-hidden p-6 text-slate-100"><div className="pointer-events-none absolute -top-40 left-1/3 h-96 w-96 rounded-full bg-amber-500/10 blur-[120px]"/><div className={card + " relative w-full max-w-md border border-amber-300/15 p-8 text-center shadow-2xl"}><div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-2xl border border-amber-300/20 bg-amber-400/10 text-amber-200"><Radio size={32}/></div><div className="text-xs font-bold tracking-[.25em] text-amber-200">ROOM UNAVAILABLE</div><h1 className="mt-3 text-2xl font-black">ห้องเพลงนี้หมดอายุแล้ว</h1><p className="mt-3 text-sm leading-7 text-slate-400">ห้องนี้อาจถูกปิดหรือลบไปแล้ว จึงไม่สามารถใช้ QR Code หรือลิงก์เดิมเพื่อเข้าร่วมได้</p><p className="mt-2 text-xs text-slate-500">กรุณาขอ QR Code ใหม่จากผู้สร้างห้อง</p><button className={primary + " mt-6 w-full"} onClick={() => router.push("/")}>กลับหน้าหลัก</button></div></main>;
 
   if (!roomId) return <main className="soft-grid relative min-h-screen overflow-hidden">
     <div className="pointer-events-none absolute -top-40 left-1/3 h-96 w-96 rounded-full bg-violet-600/20 blur-[120px]"/>
