@@ -40,6 +40,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [volume, setVolume] = useState(75);
   const [muted, setMuted] = useState(false);
   const volumeChannelRef = useRef<any>(null);
+  const [volumeChannelReady, setVolumeChannelReady] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
   const playerRef = useRef<any>(null);
   const current = useMemo(() => room?.current_video_id || null, [room?.current_video_id]);
@@ -62,17 +63,35 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   useEffect(() => {
     if (!remote || !roomId || !supabase) return;
     const client = supabase;
-    const channel = client.channel("playmusic-volume-" + roomId);
+    // Use the same channel name that PlayerApp listens to.
+    const channel = client.channel("music-player-" + roomId);
     volumeChannelRef.current = channel;
-    void channel.subscribe();
-    return () => { volumeChannelRef.current = null; void client.removeChannel(channel); };
+    setVolumeChannelReady(false);
+    channel.subscribe((status: string) => {
+      setVolumeChannelReady(status === "SUBSCRIBED");
+    });
+    return () => {
+      setVolumeChannelReady(false);
+      volumeChannelRef.current = null;
+      void client.removeChannel(channel);
+    };
   }, [roomId, remote]);
 
-  const sendVolume = (nextVolume: number, nextMuted = muted) => {
+  const sendVolume = async (nextVolume: number, nextMuted = muted) => {
     const safeVolume = Math.max(0, Math.min(100, nextVolume));
+    const channel = volumeChannelRef.current;
+    if (!channel || !volumeChannelReady) return;
+    const result = await channel.send({
+      type: "broadcast",
+      event: "volume",
+      payload: { volume: safeVolume, muted: nextMuted }
+    });
+    if (result !== "ok") {
+      console.error("PLAYMUSIC: ส่งคำสั่งควบคุมเสียงไม่สำเร็จ", result);
+      return;
+    }
     setVolume(safeVolume);
     setMuted(nextMuted);
-    void volumeChannelRef.current?.send({ type: "broadcast", event: "volume", payload: { volume: safeVolume, muted: nextMuted } });
   };
 
   useEffect(() => {
