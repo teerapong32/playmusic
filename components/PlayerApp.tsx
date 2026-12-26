@@ -258,6 +258,7 @@ export default function PlayerApp() {
     const client = supabase;
     const channel = client.channel("music-player-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
+        if (payload.eventType === "DELETE") { setRoom(null); setQueue([]); return; }
         if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
       })
       .on("broadcast", { event: "screen" }, ({ payload }) => {
@@ -627,7 +628,8 @@ export default function PlayerApp() {
   };
 
   if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
-  if (!supabase || !room) return <main className="grid min-h-screen place-items-center bg-[#080b14] p-6 text-center text-slate-300"><div><Radio className="mx-auto mb-3 text-violet-300" size={36}/><h1 className="text-xl font-bold">ไม่พบห้องเพลง</h1><p className="mt-2 text-sm text-slate-500">ตรวจสอบลิงก์หรือการตั้งค่า Supabase</p></div></main>;
+  if (!supabase) return <main className="grid min-h-screen place-items-center bg-[#080b14] p-6 text-center text-slate-300"><div><Radio className="mx-auto mb-3 text-rose-300" size={36}/><h1 className="text-xl font-bold">ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล</h1><p className="mt-2 text-sm text-slate-500">กรุณาตรวจสอบการตั้งค่า Supabase</p></div></main>;
+  if (!room) return <main className="soft-grid relative grid min-h-screen place-items-center overflow-hidden bg-[#080b14] p-6 text-center text-slate-100"><div className="w-full max-w-md rounded-3xl border border-amber-300/15 bg-white/[.04] p-8 shadow-2xl"><div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-2xl border border-amber-300/20 bg-amber-400/10 text-amber-200"><Radio size={32}/></div><div className="text-xs font-bold tracking-[.25em] text-amber-200">ROOM UNAVAILABLE</div><h1 className="mt-3 text-2xl font-black">ห้องเพลงนี้หมดอายุแล้ว</h1><p className="mt-3 text-sm leading-7 text-slate-400">ห้องนี้อาจถูกปิดหรือลบไปแล้ว จึงไม่สามารถเปิดเครื่องเล่นจากลิงก์เดิมได้</p><p className="mt-2 text-xs text-slate-500">กรุณาสร้างห้องใหม่และใช้ QR Code ชุดใหม่</p><a href="/" className="mt-6 inline-flex w-full items-center justify-center rounded-xl bg-violet-500 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-400">กลับหน้าหลัก</a></div></main>;
 
   const projectorView = isFullscreen || remoteScreenMode === "projector";
   const expandedView = remoteScreenMode === "expanded";
