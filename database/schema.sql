@@ -6,6 +6,7 @@ create table if not exists public.music_rooms (
   id uuid primary key default gen_random_uuid(),
   name text not null default 'My Music Room',
   genre text not null default 'เพลงทั่วไป',
+  play_mode text not null default 'normal' check (play_mode in ('normal', 'karaoke')),
   current_video_id text,
   current_title text,
   current_channel text,
@@ -30,6 +31,7 @@ create table if not exists public.music_queue (
 
 -- Bring older installations up to the current application schema.
 alter table public.music_rooms add column if not exists genre text not null default 'เพลงทั่วไป';
+alter table public.music_rooms add column if not exists play_mode text not null default 'normal';
 alter table public.music_rooms add column if not exists current_requested_by text;
 alter table public.music_rooms add column if not exists position_seconds integer not null default 0;
 alter table public.music_rooms add column if not exists updated_at timestamptz not null default now();
@@ -49,6 +51,8 @@ drop policy if exists "rooms create" on public.music_rooms;
 create policy "rooms create" on public.music_rooms for insert to anon, authenticated with check (true);
 drop policy if exists "rooms update" on public.music_rooms;
 create policy "rooms update" on public.music_rooms for update to anon, authenticated using (true) with check (true);
+drop policy if exists "rooms delete" on public.music_rooms;
+create policy "rooms delete" on public.music_rooms for delete to anon, authenticated using (true);
 
 drop policy if exists "queue readable" on public.music_queue;
 create policy "queue readable" on public.music_queue for select to anon, authenticated using (true);
@@ -58,7 +62,7 @@ drop policy if exists "queue delete" on public.music_queue;
 create policy "queue delete" on public.music_queue for delete to anon, authenticated using (true);
 
 grant usage on schema public to anon, authenticated;
-grant select, insert, update on public.music_rooms to anon, authenticated;
+grant select, insert, update, delete on public.music_rooms to anon, authenticated;
 grant select, insert, delete on public.music_queue to anon, authenticated;
 
 -- Enable Supabase Realtime without failing if the tables are already published.
