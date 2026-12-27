@@ -28,6 +28,7 @@ export default function PlayerApp() {
   const [queue, setQueue] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isExpandedFallback, setIsExpandedFallback] = useState(false);
   const [remoteScreenMode, setRemoteScreenMode] = useState<"normal" | "expanded" | "projector">("normal");
   const [volume, setVolume] = useState(75);
   const [muted, setMuted] = useState(false);
@@ -602,7 +603,11 @@ export default function PlayerApp() {
   }, [room?.is_playing, ready, isIOS]);
 
   useEffect(() => {
-    const updateFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const updateFullscreen = () => {
+      const active = Boolean(document.fullscreenElement);
+      setIsFullscreen(active);
+      if (active) setIsExpandedFallback(false);
+    };
     document.addEventListener("fullscreenchange", updateFullscreen);
     return () => document.removeEventListener("fullscreenchange", updateFullscreen);
   }, []);
@@ -611,33 +616,45 @@ export default function PlayerApp() {
     try {
       if (document.fullscreenElement) {
         await document.exitFullscreen();
-      } else {
-        const fullscreenTarget = appFullscreenRef.current;
-        if (!fullscreenTarget?.requestFullscreen) throw new Error("Fullscreen API is unavailable");
-        await fullscreenTarget.requestFullscreen();
+        return;
       }
+      if (isExpandedFallback) {
+        setIsExpandedFallback(false);
+        return;
+      }
+      const fullscreenTarget = appFullscreenRef.current;
+      if (fullscreenTarget?.requestFullscreen) {
+        await fullscreenTarget.requestFullscreen();
+        return;
+      }
+      // Safari on iPhone/iPad often has no page Fullscreen API. Expand the
+      // player edge-to-edge inside the viewport as a graceful fallback.
+      setIsExpandedFallback(true);
+      window.scrollTo({ top: 0, behavior: "instant" });
     } catch (error) {
-      console.error("PLAYMUSIC fullscreen error:", error);
-      alert("เบราว์เซอร์ไม่อนุญาตให้เปิดเต็มจอ กรุณาลองกดอีกครั้ง");
+      console.warn("PLAYMUSIC native fullscreen unavailable; using expanded layout", error);
+      setIsExpandedFallback(true);
+      window.scrollTo({ top: 0, behavior: "instant" });
     }
   };
 
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
-    playerVars: { autoplay: 0, controls: 1, fs: 0, rel: 0, modestbranding: 1, playsinline: 1 }
+    playerVars: { autoplay: 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
   };
 
   if (loading) return <main className="grid min-h-screen place-items-center bg-[#080b14] text-slate-300"><Loader2 className="animate-spin"/> กำลังเชื่อมต่อเครื่องเล่น...</main>;
   if (!supabase) return <main className="grid min-h-screen place-items-center bg-[#080b14] p-6 text-center text-slate-300"><div><Radio className="mx-auto mb-3 text-rose-300" size={36}/><h1 className="text-xl font-bold">ระบบยังไม่ได้เชื่อมต่อฐานข้อมูล</h1><p className="mt-2 text-sm text-slate-500">กรุณาตรวจสอบการตั้งค่า Supabase</p></div></main>;
   if (!room) return <main className="soft-grid relative grid min-h-screen place-items-center overflow-hidden bg-[#080b14] p-6 text-center text-slate-100"><div className="w-full max-w-md rounded-3xl border border-amber-300/15 bg-white/[.04] p-8 shadow-2xl"><div className="mx-auto mb-5 grid h-16 w-16 place-items-center rounded-2xl border border-amber-300/20 bg-amber-400/10 text-amber-200"><Radio size={32}/></div><div className="text-xs font-bold tracking-[.25em] text-amber-200">ROOM UNAVAILABLE</div><h1 className="mt-3 text-2xl font-black">ห้องเพลงนี้หมดอายุแล้ว</h1><p className="mt-3 text-sm leading-7 text-slate-400">ห้องนี้อาจถูกปิดหรือลบไปแล้ว จึงไม่สามารถเปิดเครื่องเล่นจากลิงก์เดิมได้</p><p className="mt-2 text-xs text-slate-500">กรุณาสร้างห้องใหม่และใช้ QR Code ชุดใหม่</p><a href="/" className="mt-6 inline-flex w-full items-center justify-center rounded-xl bg-violet-500 px-5 py-3 text-sm font-bold text-white transition hover:bg-violet-400">กลับหน้าหลัก</a></div></main>;
 
-  const projectorView = isFullscreen || remoteScreenMode === "projector";
+  const projectorView = isFullscreen || isExpandedFallback || remoteScreenMode === "projector";
   const expandedView = remoteScreenMode === "expanded";
 
-  return <main ref={appFullscreenRef} className={projectorView ? "fixed inset-0 z-[200] h-screen w-screen overflow-hidden bg-black p-0 text-slate-100" : expandedView ? "fixed inset-0 z-[200] h-screen w-screen overflow-y-auto bg-[#080b14] p-2 text-slate-100" : "min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6"}>
+  return <main ref={appFullscreenRef} className={projectorView ? "fixed inset-0 z-[200] h-[100dvh] min-h-[100svh] w-screen overflow-hidden bg-black p-0 text-slate-100" : expandedView ? "fixed inset-0 z-[200] h-[100dvh] min-h-[100svh] w-screen overflow-y-auto bg-[#080b14] p-2 text-slate-100" : "min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6"}>
+    {projectorView && <button type="button" onClick={toggleFullscreen} aria-label="ออกจากเต็มจอ" title="ออกจากเต็มจอ" className="fixed right-3 top-3 z-[220] inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/70 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur"><Minimize2 size={17}/> <span>ออกจากเต็มจอ</span></button>}
     <header className={projectorView ? "hidden" : "mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4"}>
       <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
-      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={isFullscreen ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{isFullscreen ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{isFullscreen ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
+      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{projectorView ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{projectorView ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
     <section className={projectorView ? "fixed inset-0 z-[201] m-0 h-screen w-screen max-w-none overflow-hidden bg-black [&>div:not(:first-child):not([role=dialog])]:hidden [&>p]:hidden" : expandedView ? "mx-auto h-[calc(100vh-4rem)] w-full max-w-none" : "mx-auto max-w-6xl"}>
       <div className={projectorView || expandedView ? "h-full w-full overflow-hidden rounded-none border-0 bg-black shadow-none" : "overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl"}>
