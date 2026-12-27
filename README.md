@@ -8,11 +8,13 @@ Repository: https://github.com/teerapong32/playmusic
 
 หากคุณนำ Repository นี้มาให้ ChatGPT ช่วยติดตั้ง ให้ทำตามนี้:
 
-1. เปิด ChatGPT ที่เชื่อมต่อ GitHub และ Vercel ได้ (หากมีการเชื่อมต่อให้ใช้งานการเชื่อมต่อนั้น)
-2. ส่ง URL Repository นี้: https://github.com/teerapong32/playmusic
-3. คัดลอก Prompt ด้านล่างไปวางในแชต
-4. อนุญาตการเชื่อมต่อ GitHub/Vercel/Supabase ตามหน้าจอของ ChatGPT
-5. หากจำเป็นต้องใช้ข้อมูลจากบัญชีหรือการยืนยันตัวตน ให้กรอกผ่านหน้าต่างเชื่อมต่ออย่างเป็นทางการเท่านั้น ห้ามวาง Service Role Key, รหัสผ่าน หรือ Token ลับลงใน README, GitHub หรือข้อความสาธารณะ
+1. เชื่อมต่อแอป **GitHub**, **Vercel** และ **Supabase** กับ ChatGPT จากเมนูแอป/การเชื่อมต่อ
+2. อนุญาตสิทธิ์เข้าถึง Repository และ Project ที่ต้องการใช้
+3. ส่ง URL Repository นี้: https://github.com/teerapong32/playmusic
+4. คัดลอก Prompt ด้านล่างไปวางในแชต
+5. ให้ ChatGPT ตรวจสอบและจัดการฐานข้อมูล Supabase โดยตรงผ่านการเชื่อมต่อที่ได้รับอนุญาต รวมถึงตรวจ schema และรัน SQL หากเครื่องมือรองรับ
+6. หากไม่มีสิทธิ์หรือเครื่องมือสำหรับดำเนินการบางขั้นตอน ให้ ChatGPT แจ้งเฉพาะขั้นตอนที่ผู้ใช้ต้องยืนยันหรือทำเอง
+7. ห้ามวาง Service Role Key, รหัสผ่าน หรือ Token ลับลงใน README, GitHub หรือข้อความสาธารณะ
 
 ### Prompt สำหรับ ChatGPT (คัดลอกทั้งหมด)
 
@@ -28,6 +30,8 @@ Repository: https://github.com/teerapong32/playmusic
 - ตั้งค่า Environment Variables อย่างปลอดภัย
 - Deploy ขึ้น Vercel และตรวจสอบการทำงานจริง
 - ทำทุกขั้นตอนที่เครื่องมือและสิทธิ์ที่เชื่อมต่ออนุญาตให้ทำได้ อย่าหยุดเพียงการเขียนคู่มือ
+- ต้องเชื่อมต่อ Supabase ผ่านแอป Supabase ของ ChatGPT เพื่อให้สามารถตรวจสอบและจัดการฐานข้อมูลจริงได้ ไม่ใช่เพียงสร้างไฟล์ SQL ไว้ให้ผู้ใช้
+- หากยังไม่ได้เชื่อมต่อ Supabase ให้แนะนำผู้ใช้เชื่อมต่อก่อน แล้วทำงานต่อเมื่อการเชื่อมต่อพร้อม
 
 กติกาความปลอดภัย:
 1. ห้ามเปิดเผยหรือพิมพ์ Secret, Access Token, Service Role Key, รหัสผ่าน หรือ Private Key ในคำตอบ, commit, source code หรือ log
@@ -52,8 +56,12 @@ B. ตั้งค่า Supabase
 - ถ้ามี ให้ใช้ Project เดิม ห้ามสร้างใหม่โดยไม่จำเป็น
 - ถ้ายังไม่มี ให้สร้าง Project ใหม่เฉพาะเมื่อผู้ใช้อนุญาตและเลือก Organization/Region/ชื่อ Project แล้ว
 - ใช้ SQL จาก database/schema.sql เป็นแหล่งอ้างอิงหลัก
-- รัน SQL ผ่าน Supabase integration ได้เมื่อมีเครื่องมือและสิทธิ์ที่เหมาะสม
-- หากไม่มีเครื่องมือรัน SQL ให้แสดงขั้นตอนที่ผู้ใช้ต้องทำเพียงครั้งเดียว: เปิด Supabase Dashboard > SQL Editor > New query, วางเนื้อหาทั้งหมดจาก database/schema.sql แล้วกด Run จากนั้นตรวจสอบผล
+- ใช้ Supabase integration ที่เชื่อมต่ออยู่เพื่อตรวจสอบ Organization และ Project ที่มีอยู่ก่อน โดยยืนยัน Project ให้ตรงกับ URL/โปรเจกต์ที่ผู้ใช้ต้องการ ห้ามเลือกจากการคาดเดา
+- ตรวจ schema, ตาราง, columns, indexes, constraints, RLS policies, grants และ Realtime publication จากฐานข้อมูลจริงก่อนแก้ไข
+- เปรียบเทียบฐานข้อมูลจริงกับ database/schema.sql แล้วจัดทำ migration ที่ปลอดภัยและไม่ทำลายข้อมูลเดิม
+- ใช้ Supabase integration รัน SQL หรือสร้าง/ใช้ migration กับ Project จริงได้เมื่อเครื่องมือและสิทธิ์รองรับ จากนั้นตรวจผลด้วยการ query schema และทดสอบการอ่าน/เขียนที่จำเป็น
+- ถ้าต้องเพิ่ม/เปลี่ยน/ลบคอลัมน์หรือข้อมูลที่อาจกระทบระบบเดิม ให้สำรอง/ประเมินผลกระทบและขออนุญาตก่อนดำเนินการ
+- หากไม่มีเครื่องมือรัน SQL หรือสิทธิ์ไม่เพียงพอ ให้บอกข้อจำกัดอย่างตรงไปตรงมา และแสดงขั้นตอนที่ผู้ใช้ต้องทำ: เปิด Supabase Dashboard > SQL Editor > New query, วาง SQL/migration ที่เตรียมไว้ แล้วกด Run จากนั้น ChatGPT ต้องกลับมาตรวจสอบผลผ่าน Integration เมื่อเชื่อมต่อได้ หรือให้ผู้ใช้ยืนยันผล
 - ต้องตรวจว่ามีตาราง public.music_rooms และ public.music_queue
 - ตรวจว่ามีคอลัมน์ที่โค้ดใช้ รวมถึง play_mode, current_video_id, current_title, current_channel, current_thumbnail, current_requested_by, is_playing, position_seconds และ updated_at
 - ตรวจ RLS Policies, GRANT และ Supabase Realtime publication สำหรับทั้งสองตาราง
@@ -135,10 +143,11 @@ F. ทดสอบการทำงานหลัง Deploy
 
 ## สิ่งที่ต้องมี
 
-- บัญชี GitHub สำหรับเก็บ Repository
-- บัญชี Supabase สำหรับฐานข้อมูล
-- บัญชี Vercel สำหรับ Deploy
-- ChatGPT ที่สามารถเข้าถึง Repository และมีการเชื่อมต่อบริการที่ต้องใช้ หากต้องการให้ AI ดำเนินการแทน
+- บัญชี GitHub สำหรับเก็บ Repository และเชื่อมต่อแอป GitHub กับ ChatGPT
+- บัญชี Supabase และเชื่อมต่อแอป Supabase กับ ChatGPT เพื่อให้ AI ตรวจสอบ/จัดการฐานข้อมูลจริงได้
+- บัญชี Vercel และเชื่อมต่อแอป Vercel กับ ChatGPT เพื่อจัดการ Environment Variables และ Deploy
+- ผู้ใช้ต้องอนุมัติการเข้าถึงบัญชีและการเปลี่ยนแปลงที่มีผลกระทบตามที่ระบบร้องขอ
+- หากไม่มีการเชื่อมต่อ Supabase หรือสิทธิ์รัน SQL, ChatGPT จะเตรียม SQL และแนะนำให้ผู้ใช้รันใน Dashboard เอง แต่จะไม่กล่าวอ้างว่าเชื่อมต่อฐานข้อมูลสำเร็จ
 
 ## ติดตั้งด้วยตนเอง
 
