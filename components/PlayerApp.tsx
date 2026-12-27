@@ -38,6 +38,7 @@ export default function PlayerApp() {
   const [isAndroid, setIsAndroid] = useState(false);
   const [playerPausedInBackground, setPlayerPausedInBackground] = useState(false);
   const [continuous, setContinuous] = useState(true);
+  const [advanceError, setAdvanceError] = useState("");
   const [playbackPrefsLoaded, setPlaybackPrefsLoaded] = useState(false);
   const [announcementsEnabled, setAnnouncementsEnabled] = useState(true);
   const [announcementPrefsLoaded, setAnnouncementPrefsLoaded] = useState(false);
@@ -283,6 +284,7 @@ export default function PlayerApp() {
   const advance = useCallback(async () => {
     if (!supabase || !roomId || advanceLockRef.current) return;
     advanceLockRef.current = true;
+    setAdvanceError("");
     try {
       const { data: nextSong, error: queueError } = await supabase
         .from("music_queue").select("*").eq("room_id", roomId)
@@ -328,6 +330,8 @@ export default function PlayerApp() {
         current_thumbnail: nextSong.thumbnail, current_requested_by: nextSong.requested_by || null,
         is_playing: true, position_seconds: 0 } : prev);
     } catch (error) {
+      const message = error instanceof Error ? error.message : "ไม่ทราบสาเหตุ";
+      setAdvanceError("เล่นเพลงถัดไปไม่สำเร็จ: " + message);
       console.error("PLAYMUSIC: เล่นเพลงถัดไปไม่สำเร็จ", error);
     } finally {
       advanceLockRef.current = false;
@@ -562,7 +566,7 @@ export default function PlayerApp() {
       }).eq("id", roomId);
       setRoom(prev => prev ? { ...prev, is_playing: false, position_seconds: 0 } : prev);
     }
-  }, [continuous, advance, roomId, micEnabled, room?.genre, stopMicAnalysis]);
+  }, [continuous, advance, roomId, micEnabled, room?.play_mode, stopMicAnalysis]);
 
   const onEnd: YouTubeProps["onEnd"] = () => { handleEnded(); };
   const onStateChange: YouTubeProps["onStateChange"] = event => {
@@ -689,6 +693,7 @@ export default function PlayerApp() {
         <button type="button" aria-pressed={continuous} onClick={() => setContinuous(value => !value)} className={"inline-flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-semibold transition " + (continuous ? "border-emerald-300/40 bg-emerald-500/15 text-emerald-100" : "border-white/10 bg-black/20 text-slate-300 hover:bg-white/10")}><Repeat size={17}/> เล่นต่อเนื่อง {continuous ? "เปิด" : "ปิด"}</button>
       </div>
       <p className="mt-2 text-xs text-slate-500">{announcementsEnabled ? "เมื่อมีเพลงใหม่เข้าคิว ระบบจะอ่านชื่อเพลงและชื่อเล่นผู้ขอเพลงทันที และจะประกาศอีกครั้งเมื่อเริ่มเล่น" : "ปิดเสียงประกาศอยู่ สามารถเปิดได้จากปุ่มด้านบน"}{!thaiVoiceAvailable && " · ใช้เสียงภาษาไทยตามที่อุปกรณ์มีให้บริการ"}</p>
+      {advanceError && <div role="alert" className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200">{advanceError} · ตรวจสอบการเชื่อมต่อและสิทธิ์ฐานข้อมูล Supabase</div>}
       <p className="mt-2 text-xs text-slate-500">เมื่อเริ่มเล่น เพลงจะย้ายออกจากคิวรอ เหลือเฉพาะเพลงที่จะเล่นต่อ เพลงที่เหลือจะไม่ถูกล้าง</p>
       <div className="mt-4 rounded-2xl border border-white/10 bg-white/[.04] p-4 sm:p-5">
         <div className="mb-3 flex items-center justify-between gap-3">
