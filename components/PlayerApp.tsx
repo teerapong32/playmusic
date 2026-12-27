@@ -638,6 +638,16 @@ export default function PlayerApp() {
     }
   };
 
+  const exitFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+    } catch (error) {
+      console.warn("PLAYMUSIC could not exit native fullscreen", error);
+    }
+    setIsExpandedFallback(false);
+    if (remoteScreenMode === "projector") setRemoteScreenMode("normal");
+  };
+
   const opts: YouTubeProps["opts"] = {
     width: "100%", height: "100%",
     playerVars: { autoplay: 0, controls: 1, fs: 1, rel: 0, modestbranding: 1, playsinline: 1 }
@@ -651,10 +661,10 @@ export default function PlayerApp() {
   const expandedView = remoteScreenMode === "expanded";
 
   return <main ref={appFullscreenRef} className={projectorView ? "fixed inset-0 z-[200] h-[100dvh] min-h-[100svh] w-screen overflow-hidden bg-black p-0 text-slate-100" : expandedView ? "fixed inset-0 z-[200] h-[100dvh] min-h-[100svh] w-screen overflow-y-auto bg-[#080b14] p-2 text-slate-100" : "min-h-screen bg-[#080b14] p-4 text-slate-100 sm:p-6"}>
-    {projectorView && <button type="button" onClick={toggleFullscreen} aria-label="ออกจากเต็มจอ" title="ออกจากเต็มจอ" className="fixed right-3 top-3 z-[220] inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/70 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur"><Minimize2 size={17}/> <span>ออกจากเต็มจอ</span></button>}
+    {projectorView && <button type="button" onClick={() => void exitFullscreen()} aria-label="ออกจากเต็มจอ" title="ออกจากเต็มจอ" className="fixed right-3 top-3 z-[220] inline-flex items-center gap-2 rounded-xl border border-white/20 bg-black/70 px-3 py-2 text-sm font-semibold text-white shadow-lg backdrop-blur"><Minimize2 size={17}/> <span>ออกจากเต็มจอ</span></button>}
     <header className={projectorView ? "hidden" : "mx-auto flex max-w-6xl items-center justify-between gap-3 pb-4"}>
       <div className="flex min-w-0 items-center gap-3"><div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span> PLAYER</div><div className="truncate text-xs text-slate-400">{room.name} · {room.genre || "เพลงทั่วไป"}</div></div></div>
-      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={toggleFullscreen} aria-label={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{projectorView ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{projectorView ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
+      <div className="flex shrink-0 items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-xs text-emerald-300 sm:inline-flex">● PLAYER ACTIVE</span><button type="button" onClick={projectorView ? () => void exitFullscreen() : toggleFullscreen} aria-label={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} title={projectorView ? "ออกจากเต็มจอ" : "ขยายเต็มจอ"} className="inline-flex items-center gap-2 rounded-xl border border-violet-300/30 bg-violet-500/15 px-3 py-2 text-sm font-semibold text-violet-100 transition hover:bg-violet-500/25 active:scale-95">{projectorView ? <Minimize2 size={17}/> : <Maximize2 size={17}/>}<span className="hidden sm:inline">{projectorView ? "ออกจากเต็มจอ" : "เต็มจอ"}</span></button><button type="button" onClick={goBack} className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm font-semibold text-white transition hover:bg-white/15 active:scale-95"><ArrowLeft size={17}/> กลับ</button></div>
     </header>
     <section className={projectorView ? "fixed inset-0 z-[201] m-0 h-screen w-screen max-w-none overflow-hidden bg-black [&>div:not(:first-child):not([role=dialog])]:hidden [&>p]:hidden" : expandedView ? "mx-auto h-[calc(100vh-4rem)] w-full max-w-none" : "mx-auto max-w-6xl"}>
       <div className={projectorView || expandedView ? "h-full w-full overflow-hidden rounded-none border-0 bg-black shadow-none" : "overflow-hidden rounded-2xl border border-white/10 bg-black shadow-2xl"}>
