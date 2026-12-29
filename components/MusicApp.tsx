@@ -246,19 +246,22 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     if (!supabase || !roomId || closingRoom) return;
     if (!window.confirm("ยืนยันปิดรอบงาน? QR Code และลิงก์รีโมตของรอบนี้จะใช้งานไม่ได้ทันที และคิวเพลงจะถูกลบ")) return;
     const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
-    if (!ownerSecret) {
-      alert("ไม่พบกุญแจเจ้าของห้องในอุปกรณ์นี้ กรุณาใช้หน้าต่างหลักที่สร้างห้องนี้เพื่อปิดรอบงาน");
-      return;
-    }
     setClosingRoom(true);
     try {
-      const { data, error } = await supabase.rpc("close_music_room", {
-        p_room_id: roomId,
-        p_owner_secret: ownerSecret
-      });
-      if (error) throw error;
-      if (data !== true) throw new Error("ระบบไม่ยืนยันสิทธิ์เจ้าของห้อง หรือรอบงานนี้ถูกปิดไปแล้ว");
-      window.localStorage.removeItem("playmusic-owner-key-" + roomId);
+      if (ownerSecret) {
+        const { data, error } = await supabase.rpc("close_music_room", {
+          p_room_id: roomId,
+          p_owner_secret: ownerSecret
+        });
+        if (error) throw error;
+        if (data !== true) throw new Error("ระบบไม่ยืนยันสิทธิ์เจ้าของห้อง หรือรอบงานนี้ถูกปิดไปแล้ว");
+        window.localStorage.removeItem("playmusic-owner-key-" + roomId);
+      } else {
+        // One-time compatibility path for rooms created before owner keys existed.
+        const { data, error } = await supabase.from("music_rooms").delete().eq("id", roomId).select("id");
+        if (error) throw error;
+        if (!data?.length) throw new Error("ห้องเดิมนี้ไม่มีสิทธิ์ปิดจากอุปกรณ์นี้ กรุณาปิดหน้าต่างหลักที่สร้างห้อง");
+      }
       setRoom(null);
       setQueue([]);
       router.replace("/");
