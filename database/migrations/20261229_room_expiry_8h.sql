@@ -144,6 +144,26 @@ begin
 end;
 $validate$;
 
+create or replace function public.list_music_room_devices(p_room_id uuid, p_owner_secret text)
+returns table(id uuid, device_id uuid, nickname text, created_at timestamptz, last_seen_at timestamptz)
+language plpgsql security definer
+set search_path = public, extensions
+as $list$
+declare v_hash text;
+begin
+  if p_owner_secret is null then raise exception 'ไม่พบรหัสเจ้าของห้อง'; end if;
+  select owner_secret_hash into v_hash from public.music_rooms
+   where music_rooms.id = p_room_id and expires_at > now();
+  if v_hash is null or v_hash <> encode(digest(convert_to(p_owner_secret,'UTF8'),'sha256'),'hex') then
+    raise exception 'ไม่มีสิทธิ์ดูรายชื่ออุปกรณ์ หรือห้องหมดอายุแล้ว';
+  end if;
+  return query select d.id,d.device_id,d.nickname,d.created_at,d.last_seen_at
+    from public.music_room_devices d
+    where d.room_id=p_room_id and d.revoked_at is null
+    order by d.created_at asc;
+end;
+$list$;
+
 revoke all on function public.heartbeat_music_room(uuid,text) from public;
 grant execute on function public.heartbeat_music_room(uuid,text) to anon, authenticated;
 revoke all on function public.register_music_room_device(uuid,uuid,text,text) from public;
