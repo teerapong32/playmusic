@@ -71,8 +71,8 @@ create or replace function public.close_music_room(p_room_id uuid, p_owner_secre
 returns boolean
 language plpgsql
 security definer
-set search_path = public
-as $
+set search_path = public, extensions
+as $close$
 declare
   saved_hash text;
 begin
@@ -92,7 +92,7 @@ begin
   delete from public.music_rooms where id = p_room_id;
   return found;
 end;
-$;
+$close$;
 
 revoke all on function public.close_music_room(uuid, text) from public;
 grant execute on function public.close_music_room(uuid, text) to anon, authenticated;
