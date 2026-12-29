@@ -70,14 +70,14 @@ returns boolean
 language plpgsql security definer
 set search_path = public, extensions
 as $fn$
-declare v_ok boolean;
+declare v_count integer;
 begin
   if p_token is null or length(p_token)<32 then return false; end if;
   update public.music_room_devices d set last_seen_at=now()
    where d.room_id=p_room_id and d.device_id=p_device_id and d.revoked_at is null
      and d.token_hash=encode(digest(convert_to(p_token,'UTF8'),'sha256'),'hex');
-  get diagnostics v_ok = row_count;
-  return coalesce(v_ok,false);
+  get diagnostics v_count = row_count;
+  return v_count > 0;
 end;
 $fn$;
 
