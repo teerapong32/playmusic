@@ -98,7 +98,13 @@ revoke all on function public.close_music_room(uuid, text) from public;
 grant execute on function public.close_music_room(uuid, text) to anon, authenticated;
 
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on public.music_rooms to anon, authenticated;
+grant select, insert, delete on public.music_rooms to anon, authenticated;
+-- Do not let a room guest replace or clear the owner's secret hash.
+revoke update on table public.music_rooms from anon, authenticated;
+grant update (
+  name, genre, play_mode, current_video_id, current_title, current_channel,
+  current_thumbnail, current_requested_by, is_playing, position_seconds, updated_at
+) on public.music_rooms to anon, authenticated;
 grant select, insert, delete on public.music_queue to anon, authenticated;
 
 -- Enable Supabase Realtime without failing if the tables are already published.
