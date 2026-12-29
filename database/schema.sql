@@ -7,6 +7,7 @@ create table if not exists public.music_rooms (
   name text not null default 'My Music Room',
   genre text not null default 'เพลงทั่วไป',
   play_mode text not null default 'normal' check (play_mode in ('normal', 'karaoke')),
+  owner_secret_hash text,
   current_video_id text,
   current_title text,
   current_channel text,
@@ -32,6 +33,7 @@ create table if not exists public.music_queue (
 -- Bring older installations up to the current application schema.
 alter table public.music_rooms add column if not exists genre text not null default 'เพลงทั่วไป';
 alter table public.music_rooms add column if not exists play_mode text not null default 'normal';
+alter table public.music_rooms add column if not exists owner_secret_hash text;
 alter table public.music_rooms add column if not exists current_requested_by text;
 alter table public.music_rooms add column if not exists position_seconds integer not null default 0;
 alter table public.music_rooms add column if not exists updated_at timestamptz not null default now();
@@ -52,7 +54,10 @@ create policy "rooms create" on public.music_rooms for insert to anon, authentic
 drop policy if exists "rooms update" on public.music_rooms;
 create policy "rooms update" on public.music_rooms for update to anon, authenticated using (true) with check (true);
 drop policy if exists "rooms delete" on public.music_rooms;
-create policy "rooms delete" on public.music_rooms for delete to anon, authenticated using (true);
+drop policy if exists "legacy rooms delete" on public.music_rooms;
+-- Existing rooms created before owner keys were introduced can still be closed
+-- by the old page-exit cleanup. New rooms require the owner-only RPC below.
+create policy "legacy rooms delete" on public.music_rooms for delete to anon, authenticated using (owner_secret_hash is null);
 
 drop policy if exists "queue readable" on public.music_queue;
 create policy "queue readable" on public.music_queue for select to anon, authenticated using (true);
@@ -60,6 +65,37 @@ drop policy if exists "queue insert" on public.music_queue;
 create policy "queue insert" on public.music_queue for insert to anon, authenticated with check (true);
 drop policy if exists "queue delete" on public.music_queue;
 create policy "queue delete" on public.music_queue for delete to anon, authenticated using (true);
+
+-- Owner-only room closure. The raw owner key is never stored in the database.
+create or replace function public.close_music_room(p_room_id uuid, p_owner_secret text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $
+declare
+  saved_hash text;
+begin
+  if p_owner_secret is null or length(p_owner_secret) < 32 then
+    return false;
+  end if;
+
+  select owner_secret_hash into saved_hash
+  from public.music_rooms
+  where id = p_room_id
+  for update;
+
+  if saved_hash is null or saved_hash <> encode(digest(convert_to(p_owner_secret, 'UTF8'), 'sha256'), 'hex') then
+    return false;
+  end if;
+
+  delete from public.music_rooms where id = p_room_id;
+  return found;
+end;
+$;
+
+revoke all on function public.close_music_room(uuid, text) from public;
+grant execute on function public.close_music_room(uuid, text) to anon, authenticated;
 
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on public.music_rooms to anon, authenticated;
