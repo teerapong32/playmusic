@@ -116,7 +116,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
 
   const sendScreenMode = async (mode: "normal" | "expanded" | "projector") => {
     const channel = volumeChannelRef.current;
-    if (!channel || !volumeChannelReady) return;
+    if (!room || !channel || !volumeChannelReady) return;
     const result = await channel.send({ type: "broadcast", event: "screen", payload: { mode } });
     if (result !== "ok") console.error("PLAYMUSIC: ส่งคำสั่งปรับหน้าจอไม่สำเร็จ", result);
   };
@@ -170,7 +170,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     const client = supabase;
     const channel = client.channel("music-room-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
-        if (payload.eventType === "DELETE") { setRoom(null); setQueue([]); return; }
+        if (payload.eventType === "DELETE") { setRoom(null); setQueue([]); setVolumeChannelReady(false); if (volumeChannelRef.current) { void client.removeChannel(volumeChannelRef.current); volumeChannelRef.current = null; } return; }
         if (payload.new && Object.keys(payload.new).length) { setRoom(payload.new as Room); const mode = (payload.new as Room).play_mode; if (mode === "normal" || mode === "karaoke") setSearchMode(mode); }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "music_queue", filter: "room_id=eq." + roomId }, () => {
@@ -269,7 +269,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     }
   };
   const addSong = async (song: SearchSong) => {
-    if (!roomId) { alert("กรุณาเปิดห้องเพลงก่อนเพิ่มคิว"); return; }
+    if (!roomId || !room) { alert("รอบงานนี้ปิดแล้ว กรุณาสแกน QR Code รอบใหม่"); return; }
     const requestedBy = requesterName.trim() || (remote ? "" : "เจ้าของห้อง");
     if (!requestedBy) { alert("กรุณากรอกชื่อเล่นก่อนเพิ่มเพลง เพื่อให้รู้ว่าเป็นคิวของใคร"); return; }
     if (!supabase) { alert("ยังเชื่อมต่อ Supabase ไม่ได้ กรุณาตรวจสอบ Environment Variables และการ Deploy"); return; }
@@ -299,8 +299,8 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     }
   };
   const playSongNow = async (song: SearchSong) => {
-    if (!supabase || !roomId) {
-      alert("ไม่พบการเชื่อมต่อห้องเพลง กรุณารีเฟรชหน้าแล้วลองอีกครั้ง");
+    if (!supabase || !roomId || !room) {
+      alert("รอบงานนี้ปิดแล้ว กรุณาสแกน QR Code รอบใหม่");
       return;
     }
 
@@ -362,13 +362,13 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     }
   };
   const setPlayback = async (playing: boolean) => {
-    if (!supabase || !roomId) return;
+    if (!supabase || !roomId || !room) return;
     await supabase.from("music_rooms").update({ is_playing: playing, updated_at: new Date().toISOString() }).eq("id", roomId);
     if (playing) playerRef.current?.playVideo?.(); else playerRef.current?.pauseVideo?.();
   };
   const advanceLockRef = useRef(false);
   const nextSong = async () => {
-    if (!supabase || !roomId || advanceLockRef.current) return;
+    if (!supabase || !roomId || !room || advanceLockRef.current) return;
     advanceLockRef.current = true;
     try {
       // Always read the latest queue from Supabase; React state can be stale
@@ -451,7 +451,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     }
   };
   const removeSong = async (id: string) => {
-    if (!supabase || !roomId || deletingSongIds.includes(id)) return;
+    if (!supabase || !roomId || !room || deletingSongIds.includes(id)) return;
     setDeletingSongIds(previous => [...previous, id]);
     const { data, error } = await supabase
       .from("music_queue")
