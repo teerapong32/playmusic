@@ -260,7 +260,7 @@ export default function PlayerApp() {
     const client = supabase;
     const channel = client.channel("music-player-" + roomId)
       .on("postgres_changes", { event: "*", schema: "public", table: "music_rooms", filter: "id=eq." + roomId }, payload => {
-        if (payload.eventType === "DELETE") { setRoom(null); setQueue([]); return; }
+        if (payload.eventType === "DELETE") { playerRef.current?.pauseVideo?.(); setRoom(null); setQueue([]); void client.removeChannel(channel); return; }
         if (payload.new && Object.keys(payload.new).length) setRoom(payload.new as Room);
       })
       .on("broadcast", { event: "screen" }, ({ payload }) => {
