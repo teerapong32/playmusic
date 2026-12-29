@@ -149,41 +149,8 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     setRoomDevices(previous => previous.filter(item => item.id !== device.id));
   };
 
-  // The main room window owns the event round. Closing it invalidates its QR
-  // by deleting the room through an owner-key protected RPC. Guests never run
-  // this cleanup when they close their own remote page.
-  useEffect(() => {
-    if (remote || !roomId || !supabase) return;
-    const closeRoomOnExit = () => {
-      const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      if (!projectUrl || !anonKey) return;
-      const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
-      const baseUrl = projectUrl.endsWith("/") ? projectUrl.slice(0, -1) : projectUrl;
-      if (ownerSecret) {
-        void fetch(baseUrl + "/rest/v1/rpc/close_music_room", {
-          method: "POST",
-          keepalive: true,
-          headers: {
-            apikey: anonKey,
-            Authorization: "Bearer " + anonKey,
-            "Content-Type": "application/json",
-            Prefer: "return=minimal"
-          },
-          body: JSON.stringify({ p_room_id: roomId, p_owner_secret: ownerSecret })
-        }).catch(error => console.warn("PLAYMUSIC: ปิดรอบงานหลังปิดหน้าต่างไม่สำเร็จ", error));
-        return;
-      }
-      // Backward compatibility for rooms created before owner keys were added.
-      void fetch(baseUrl + "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId), {
-        method: "DELETE",
-        keepalive: true,
-        headers: { apikey: anonKey, Authorization: "Bearer " + anonKey, Prefer: "return=minimal" }
-      }).catch(error => console.warn("PLAYMUSIC: ปิดห้องเดิมหลังปิดหน้าต่างไม่สำเร็จ", error));
-    };
-    window.addEventListener("pagehide", closeRoomOnExit);
-    return () => window.removeEventListener("pagehide", closeRoomOnExit);
-  }, [roomId, remote]);
+  // Refreshing or navigating away must never close the room.
+  // A room is ended only through the explicit owner confirmation action.
   useEffect(() => {
     if (!remote || !roomId || !supabase) return;
     const client = supabase;
