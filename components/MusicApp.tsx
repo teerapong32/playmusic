@@ -122,12 +122,13 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
 
   useEffect(() => {
     if (remote || !roomId || !supabase) return;
+    const client = supabase;
     let active = true;
     const refresh = async () => {
       const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
       if (!ownerSecret) return;
       setDevicesLoading(true);
-      const { data, error } = await supabase.rpc("list_music_room_devices", { p_room_id: roomId, p_owner_secret: ownerSecret });
+      const { data, error } = await client.rpc("list_music_room_devices", { p_room_id: roomId, p_owner_secret: ownerSecret });
       if (active && !error && Array.isArray(data)) setRoomDevices(data as RoomDevice[]);
       if (active) setDevicesLoading(false);
     };
