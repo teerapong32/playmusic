@@ -21,9 +21,12 @@ begin
   insert into public.music_room_devices(room_id, device_id, nickname, token_hash)
   values (p_room_id, p_device_id, btrim(p_nickname), v_hash)
   on conflict (room_id, device_id) do update
-    set nickname = excluded.nickname, token_hash = excluded.token_hash,
-        revoked_at = null, last_seen_at = now()
+    set nickname = excluded.nickname, last_seen_at = now()
+    where public.music_room_devices.revoked_at is null
   returning * into v_device;
+  if v_device.id is null then
+    raise exception 'รีโมตเครื่องนี้ถูกเจ้าของห้องยกเลิกสิทธิ์แล้ว';
+  end if;
   return jsonb_build_object('id',v_device.id,'nickname',v_device.nickname,'created_at',v_device.created_at);
 end;
 $fn$;
