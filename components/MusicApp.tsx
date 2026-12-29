@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
-import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, VolumeX, Volume1, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, Power } from "lucide-react";
+import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, VolumeX, Volume1, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, Power, AlertTriangle, X } from "lucide-react";
 
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
 type Room = { id: string; name: string; genre?: string; play_mode?: "normal" | "karaoke"; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
@@ -37,6 +37,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [mini, setMini] = useState(false);
   const [showQr, setShowQr] = useState(false);
   const [closingRoom, setClosingRoom] = useState(false);
+  const [showCloseConfirm, setShowCloseConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const [volume, setVolume] = useState(75);
   const [muted, setMuted] = useState(false);
@@ -244,7 +245,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   };
   const closeEventRound = async () => {
     if (!supabase || !roomId || closingRoom) return;
-    if (!window.confirm("ยืนยันปิดรอบงาน? QR Code และลิงก์รีโมตของรอบนี้จะใช้งานไม่ได้ทันที และคิวเพลงจะถูกลบ")) return;
+    setShowCloseConfirm(false);
     const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
     setClosingRoom(true);
     try {
@@ -520,7 +521,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   </main>;
 
   return <main className="soft-grid min-h-screen pb-28">
-    <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#080b14]/85 backdrop-blur-xl"><div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><button className={iconBtn} onClick={() => router.push("/")} aria-label="กลับหน้าหลัก"><ArrowLeft size={17}/></button><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2 size={19}/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span></div><div className="truncate text-xs font-semibold text-violet-200">{room?.name || "ห้องเพลง"}</div><div className="truncate text-[10px] text-slate-500">{remote ? "REMOTE CONTROL" : `${room?.genre || "เพลงทั่วไป"} · MUSIC ROOM`}</div></div></div><div className="flex items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-300 sm:inline">● ROOM CONNECTED</span>{!remote && <><button className={secondary} onClick={() => setShowQr(!showQr)}><QrCode size={16}/> <span className="hidden sm:inline">QR Remote</span></button><button className="inline-flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50" onClick={closeEventRound} disabled={closingRoom}><Power size={15}/><span>{closingRoom ? "กำลังปิดรอบ..." : "ปิดรอบงาน"}</span></button></>}<button className={iconBtn} onClick={() => copyLink(remote ? masterUrl : remoteUrl)} title="คัดลอกลิงก์"><Copy size={16}/></button></div></div></header>
+    <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#080b14]/85 backdrop-blur-xl"><div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><button className={iconBtn} onClick={() => router.push("/")} aria-label="กลับหน้าหลัก"><ArrowLeft size={17}/></button><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2 size={19}/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span></div><div className="truncate text-xs font-semibold text-violet-200">{room?.name || "ห้องเพลง"}</div><div className="truncate text-[10px] text-slate-500">{remote ? "REMOTE CONTROL" : `${room?.genre || "เพลงทั่วไป"} · MUSIC ROOM`}</div></div></div><div className="flex items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-300 sm:inline">● ROOM CONNECTED</span>{!remote && <><button className={secondary} onClick={() => setShowQr(!showQr)}><QrCode size={16}/> <span className="hidden sm:inline">QR Remote</span></button><button className="inline-flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50" onClick={() => setShowCloseConfirm(true)} disabled={closingRoom}><Power size={15}/><span>{closingRoom ? "กำลังปิดรอบ..." : "ปิดรอบงาน"}</span></button></>}<button className={iconBtn} onClick={() => copyLink(remote ? masterUrl : remoteUrl)} title="คัดลอกลิงก์"><Copy size={16}/></button></div></div></header>
     <div className="mx-auto grid max-w-[1500px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">
       <section className="min-w-0 space-y-5">
         {showQr && !remote && <div className={card+" flex flex-col items-center gap-4 p-5 sm:flex-row"}><div className="rounded-xl bg-white p-3"><QRCodeSVG value={remoteUrl} size={132} level="H"/></div><div className="text-center sm:text-left"><h2 className="text-lg font-bold">สแกนเพื่อใช้มือถือเป็นรีโมต</h2><p className="mt-1 text-sm text-slate-400">QR นี้ใช้ได้เฉพาะรอบงานปัจจุบัน เมื่อปิดรอบแล้วลิงก์เก่าจะหมดสิทธิ์ทันที</p><button className={secondary+" mt-3"} onClick={() => copyLink(remoteUrl)}><Copy size={15}/>{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์รีโมต"}</button></div></div>}
@@ -542,6 +543,32 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       </aside>
     </div>
     {mini && !remote && current && <div className="fixed bottom-4 right-4 z-50 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-violet-300/20 bg-[#101322]/95 p-3 shadow-2xl backdrop-blur-xl"><div className="flex items-center justify-between"><span className="flex items-center gap-2 text-[10px] font-bold tracking-widest text-violet-300"><Radio size={13}/> MINI PLAYER</span><button className="text-slate-400 hover:text-white" onClick={()=>setMini(false)}><Maximize2 size={16}/></button></div><div className="mt-2 flex items-center gap-3"><div className="h-12 w-16 overflow-hidden rounded-lg bg-black">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-semibold">{activeSong?.title}</div><div className="truncate text-[10px] text-slate-500">{activeSong?.channel}</div></div><button className={iconBtn} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={15}/> : <Play size={15}/>}</button><button className={iconBtn} onClick={nextSong}><SkipForward size={15}/></button></div></div>}
+    {showCloseConfirm && !remote && <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-md" onClick={() => !closingRoom && setShowCloseConfirm(false)}>
+      <section role="dialog" aria-modal="true" aria-labelledby="close-round-title" aria-describedby="close-round-description" className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-rose-300/20 bg-[#111426] shadow-[0_24px_100px_rgba(0,0,0,.65)]" onClick={event => event.stopPropagation()}>
+        <div className="pointer-events-none absolute -right-16 -top-20 h-52 w-52 rounded-full bg-rose-500/15 blur-3xl"/>
+        <div className="relative p-6 sm:p-7">
+          <button type="button" aria-label="ปิดหน้าต่างยืนยัน" disabled={closingRoom} onClick={() => setShowCloseConfirm(false)} className="absolute right-5 top-5 rounded-xl p-2 text-slate-500 transition hover:bg-white/10 hover:text-white disabled:opacity-40"><X size={18}/></button>
+          <div className="mx-auto grid h-20 w-20 place-items-center rounded-[26px] border border-rose-300/25 bg-gradient-to-br from-rose-500/20 to-orange-400/10 text-rose-300 shadow-[0_0_45px_rgba(244,63,94,.12)]">
+            <AlertTriangle size={36} strokeWidth={1.8}/>
+          </div>
+          <div className="mt-5 text-center">
+            <div className="text-[10px] font-extrabold tracking-[.28em] text-rose-300/80">END CURRENT SESSION</div>
+            <h2 id="close-round-title" className="mt-2 text-2xl font-black tracking-tight text-white">ยืนยันปิดรอบงาน?</h2>
+            <p id="close-round-description" className="mx-auto mt-3 max-w-sm text-sm leading-7 text-slate-300">เมื่อปิดรอบนี้แล้ว ผู้เข้าร่วมจะไม่สามารถใช้ QR Code หรือลิงก์รีโมตเดิมได้อีก และรายการเพลงที่รออยู่จะถูกลบทั้งหมด</p>
+          </div>
+          <div className="mt-5 space-y-2 rounded-2xl border border-rose-300/10 bg-rose-500/[.06] p-4">
+            <div className="flex items-center gap-3 text-left"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-400/10 text-rose-300"><QrCode size={17}/></span><span className="text-xs leading-5 text-slate-200">QR Code และลิงก์รีโมตจะหมดอายุทันที</span></div>
+            <div className="flex items-center gap-3 text-left"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-400/10 text-rose-300"><Trash2 size={17}/></span><span className="text-xs leading-5 text-slate-200">คิวเพลงทั้งหมดของรอบนี้จะถูกลบ</span></div>
+            <div className="flex items-center gap-3 text-left"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-rose-400/10 text-rose-300"><Power size={17}/></span><span className="text-xs leading-5 text-slate-200">ต้องสร้างห้องใหม่เพื่อเริ่มรอบถัดไป</span></div>
+          </div>
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <button type="button" disabled={closingRoom} onClick={() => setShowCloseConfirm(false)} className="rounded-xl border border-white/10 bg-white/[.06] px-4 py-3 text-sm font-bold text-slate-200 transition hover:bg-white/10 disabled:opacity-40">ยกเลิก</button>
+            <button type="button" disabled={closingRoom} onClick={closeEventRound} className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-rose-950/40 transition hover:from-rose-500 hover:to-red-400 disabled:cursor-wait disabled:opacity-60">{closingRoom ? <><Loader2 size={16} className="animate-spin"/> กำลังปิดรอบ...</> : <><Power size={16}/> ยืนยันปิดรอบ</>}</button>
+          </div>
+          <p className="mt-4 text-center text-[10px] text-slate-500">การปิดรอบงานไม่สามารถย้อนกลับได้</p>
+        </div>
+      </section>
+    </div>}
     <footer className="mx-auto max-w-[1500px] px-6 pb-6 text-center text-[10px] leading-6 text-slate-500">พัฒนาโดย: <span className="font-semibold text-violet-300">ครบเครื่องเรื่องไอที</span><span className="mx-2 text-slate-700">·</span><span className="font-semibold text-slate-300">ว่าที่ร.ต.ธีรพงศ์ พรหมวัง</span></footer>
   </main>;
 }
