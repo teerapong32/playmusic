@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import YouTube, { YouTubeProps } from "react-youtube";
 import { QRCodeSVG } from "qrcode.react";
 import { supabase, isCloudEnabled } from "@/lib/supabase";
-import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, VolumeX, Volume1, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic } from "lucide-react";
+import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, VolumeX, Volume1, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, Power } from "lucide-react";
 
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
 type Room = { id: string; name: string; genre?: string; play_mode?: "normal" | "karaoke"; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
@@ -36,6 +36,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [newRoomGenre, setNewRoomGenre] = useState("ลูกทุ่ง");
   const [mini, setMini] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [closingRoom, setClosingRoom] = useState(false);
   const [copied, setCopied] = useState(false);
   const [volume, setVolume] = useState(75);
   const [muted, setMuted] = useState(false);
@@ -61,31 +62,40 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
 
   useEffect(() => { loadRoom(); }, [loadRoom]);
 
-  // The main room window owns the room lifecycle. When that window is closed
-  // or navigated away from, invalidate the room with a keepalive request so
-  // old QR/remote links stop working even after the owner has left.
-  // Remote pages must never close the room when a guest closes their browser.
+  // The main room window owns the event round. Closing it invalidates its QR
+  // by deleting the room through an owner-key protected RPC. Guests never run
+  // this cleanup when they close their own remote page.
   useEffect(() => {
     if (remote || !roomId || !supabase) return;
-    const closeRoom = () => {
+    const closeRoomOnExit = () => {
       const projectUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
       if (!projectUrl || !anonKey) return;
+      const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
       const baseUrl = projectUrl.endsWith("/") ? projectUrl.slice(0, -1) : projectUrl;
-      const endpoint = baseUrl + "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId);
-        "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId);
-      void fetch(endpoint, {
+      if (ownerSecret) {
+        void fetch(baseUrl + "/rest/v1/rpc/close_music_room", {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            apikey: anonKey,
+            Authorization: "Bearer " + anonKey,
+            "Content-Type": "application/json",
+            Prefer: "return=minimal"
+          },
+          body: JSON.stringify({ p_room_id: roomId, p_owner_secret: ownerSecret })
+        }).catch(error => console.warn("PLAYMUSIC: ปิดรอบงานหลังปิดหน้าต่างไม่สำเร็จ", error));
+        return;
+      }
+      // Backward compatibility for rooms created before owner keys were added.
+      void fetch(baseUrl + "/rest/v1/music_rooms?id=eq." + encodeURIComponent(roomId), {
         method: "DELETE",
         keepalive: true,
-        headers: {
-          apikey: anonKey,
-          Authorization: "Bearer " + anonKey,
-          Prefer: "return=minimal"
-        }
-      }).catch(error => console.warn("PLAYMUSIC: ปิดห้องหลังปิดหน้าต่างไม่สำเร็จ", error));
+        headers: { apikey: anonKey, Authorization: "Bearer " + anonKey, Prefer: "return=minimal" }
+      }).catch(error => console.warn("PLAYMUSIC: ปิดห้องเดิมหลังปิดหน้าต่างไม่สำเร็จ", error));
     };
-    window.addEventListener("pagehide", closeRoom);
-    return () => window.removeEventListener("pagehide", closeRoom);
+    window.addEventListener("pagehide", closeRoomOnExit);
+    return () => window.removeEventListener("pagehide", closeRoomOnExit);
   }, [roomId, remote]);
   useEffect(() => {
     if (!remote || !roomId || !supabase) return;
@@ -214,10 +224,49 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
     if (!supabase) { alert("กรุณาตั้งค่า Supabase ใน Environment Variables ก่อนสร้างห้องใช้งานหลายเครื่อง"); return; }
     setCreating(true);
     const roomName = newRoomName.trim() || "ห้องเพลงของฉัน";
-    const { data, error } = await supabase.from("music_rooms").insert({ name: roomName, genre: newRoomGenre, play_mode: searchMode }).select().single();
-    setCreating(false);
-    if (error || !data) { alert(error?.message || "สร้างห้องไม่สำเร็จ"); return; }
-    router.push("/room/" + data.id);
+    const bytes = new Uint8Array(32);
+    window.crypto.getRandomValues(bytes);
+    const ownerSecret = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+    try {
+      const digest = await window.crypto.subtle.digest("SHA-256", new TextEncoder().encode(ownerSecret));
+      const ownerSecretHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+      const { data, error } = await supabase.from("music_rooms")
+        .insert({ name: roomName, genre: newRoomGenre, play_mode: searchMode, owner_secret_hash: ownerSecretHash })
+        .select("id").single();
+      if (error || !data) throw new Error(error?.message || "สร้างห้องไม่สำเร็จ");
+      window.localStorage.setItem("playmusic-owner-key-" + data.id, ownerSecret);
+      router.push("/room/" + data.id);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "สร้างห้องไม่สำเร็จ");
+    } finally {
+      setCreating(false);
+    }
+  };
+  const closeEventRound = async () => {
+    if (!supabase || !roomId || closingRoom) return;
+    if (!window.confirm("ยืนยันปิดรอบงาน? QR Code และลิงก์รีโมตของรอบนี้จะใช้งานไม่ได้ทันที และคิวเพลงจะถูกลบ")) return;
+    const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
+    if (!ownerSecret) {
+      alert("ไม่พบกุญแจเจ้าของห้องในอุปกรณ์นี้ กรุณาใช้หน้าต่างหลักที่สร้างห้องนี้เพื่อปิดรอบงาน");
+      return;
+    }
+    setClosingRoom(true);
+    try {
+      const { data, error } = await supabase.rpc("close_music_room", {
+        p_room_id: roomId,
+        p_owner_secret: ownerSecret
+      });
+      if (error) throw error;
+      if (data !== true) throw new Error("ระบบไม่ยืนยันสิทธิ์เจ้าของห้อง หรือรอบงานนี้ถูกปิดไปแล้ว");
+      window.localStorage.removeItem("playmusic-owner-key-" + roomId);
+      setRoom(null);
+      setQueue([]);
+      router.replace("/");
+    } catch (error) {
+      alert("ปิดรอบงานไม่สำเร็จ: " + (error instanceof Error ? error.message : "กรุณาลองอีกครั้ง"));
+    } finally {
+      setClosingRoom(false);
+    }
   };
   const addSong = async (song: SearchSong) => {
     if (!roomId) { alert("กรุณาเปิดห้องเพลงก่อนเพิ่มคิว"); return; }
@@ -468,10 +517,10 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   </main>;
 
   return <main className="soft-grid min-h-screen pb-28">
-    <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#080b14]/85 backdrop-blur-xl"><div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><button className={iconBtn} onClick={() => router.push("/")} aria-label="กลับหน้าหลัก"><ArrowLeft size={17}/></button><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2 size={19}/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span></div><div className="truncate text-xs font-semibold text-violet-200">{room?.name || "ห้องเพลง"}</div><div className="truncate text-[10px] text-slate-500">{remote ? "REMOTE CONTROL" : `${room?.genre || "เพลงทั่วไป"} · MUSIC ROOM`}</div></div></div><div className="flex items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-300 sm:inline">● ROOM CONNECTED</span>{!remote && <button className={secondary} onClick={() => setShowQr(!showQr)}><QrCode size={16}/> <span className="hidden sm:inline">QR Remote</span></button>}<button className={iconBtn} onClick={() => copyLink(remote ? masterUrl : remoteUrl)} title="คัดลอกลิงก์"><Copy size={16}/></button></div></div></header>
+    <header className="sticky top-0 z-30 border-b border-white/[.07] bg-[#080b14]/85 backdrop-blur-xl"><div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3 px-4 py-3 sm:px-6"><div className="flex min-w-0 items-center gap-3"><button className={iconBtn} onClick={() => router.push("/")} aria-label="กลับหน้าหลัก"><ArrowLeft size={17}/></button><div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-500"><Music2 size={19}/></div><div className="min-w-0"><div className="font-black tracking-wider">PLAY<span className="text-violet-300">MUSIC</span></div><div className="truncate text-xs font-semibold text-violet-200">{room?.name || "ห้องเพลง"}</div><div className="truncate text-[10px] text-slate-500">{remote ? "REMOTE CONTROL" : `${room?.genre || "เพลงทั่วไป"} · MUSIC ROOM`}</div></div></div><div className="flex items-center gap-2"><span className="hidden rounded-full bg-emerald-400/10 px-3 py-1.5 text-[11px] text-emerald-300 sm:inline">● ROOM CONNECTED</span>{!remote && <><button className={secondary} onClick={() => setShowQr(!showQr)}><QrCode size={16}/> <span className="hidden sm:inline">QR Remote</span></button><button className="inline-flex items-center gap-2 rounded-xl border border-rose-400/25 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/20 disabled:opacity-50" onClick={closeEventRound} disabled={closingRoom}><Power size={15}/><span>{closingRoom ? "กำลังปิดรอบ..." : "ปิดรอบงาน"}</span></button></>}<button className={iconBtn} onClick={() => copyLink(remote ? masterUrl : remoteUrl)} title="คัดลอกลิงก์"><Copy size={16}/></button></div></div></header>
     <div className="mx-auto grid max-w-[1500px] gap-5 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">
       <section className="min-w-0 space-y-5">
-        {showQr && !remote && <div className={card+" flex flex-col items-center gap-4 p-5 sm:flex-row"}><div className="rounded-xl bg-white p-3"><QRCodeSVG value={remoteUrl} size={132} level="H"/></div><div className="text-center sm:text-left"><h2 className="text-lg font-bold">สแกนเพื่อใช้มือถือเป็นรีโมต</h2><p className="mt-1 text-sm text-slate-400">เปิดกล้องมือถือแล้วสแกน QR Code เพื่อเพิ่มเพลงและควบคุมคิว</p><button className={secondary+" mt-3"} onClick={() => copyLink(remoteUrl)}><Copy size={15}/>{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์รีโมต"}</button></div></div>}
+        {showQr && !remote && <div className={card+" flex flex-col items-center gap-4 p-5 sm:flex-row"}><div className="rounded-xl bg-white p-3"><QRCodeSVG value={remoteUrl} size={132} level="H"/></div><div className="text-center sm:text-left"><h2 className="text-lg font-bold">สแกนเพื่อใช้มือถือเป็นรีโมต</h2><p className="mt-1 text-sm text-slate-400">QR นี้ใช้ได้เฉพาะรอบงานปัจจุบัน เมื่อปิดรอบแล้วลิงก์เก่าจะหมดสิทธิ์ทันที</p><button className={secondary+" mt-3"} onClick={() => copyLink(remoteUrl)}><Copy size={15}/>{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์รีโมต"}</button></div></div>}
         {!remote && <div className={card+" p-5"}>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3"><div className="grid h-12 w-12 place-items-center rounded-xl bg-violet-500/15 text-violet-200"><Monitor size={23}/></div><div><div className="font-bold">เครื่องเล่นเพลงแยกหน้าต่าง</div><p className="mt-1 text-xs text-slate-400">เปิดหน้าต่าง Player ค้างไว้ เพลงจะเล่นต่อแม้ปิดหน้าต่างค้นหาและควบคุม</p></div></div>
