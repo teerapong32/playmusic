@@ -7,7 +7,7 @@ import { supabase, isCloudEnabled } from "@/lib/supabase";
 import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash2, Radio, Music2, QrCode, Copy, Monitor, Minimize2, Maximize2, Volume2, VolumeX, Volume1, ExternalLink, Headphones, Sparkles, Loader2, ArrowLeft, Smartphone, ListMusic, Power, AlertTriangle, X } from "lucide-react";
 
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
-type Room = { id: string; name: string; genre?: string; play_mode?: "normal" | "karaoke"; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
+type Room = { id: string; name: string; genre?: string; play_mode?: "normal" | "karaoke"; last_activity_at?: string; expires_at?: string; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
 type SearchSong = { id: string; title: string; channel: string; thumbnail: string };
 type RoomDevice = { id: string; device_id: string; nickname: string; created_at: string; last_seen_at: string };
 const card = "glass rounded-2xl";
@@ -114,6 +114,62 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   }, [roomId]);
 
   useEffect(() => { loadRoom(); }, [loadRoom]);
+
+  useEffect(() => {
+    if (remote || !roomId || !supabase) return;
+    const client = supabase;
+    let active = true;
+    let inFlight = false;
+    let expired = false;
+    let timer: number | undefined;
+    let ownerSecret = "";
+    try {
+      ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId) || "";
+    } catch {
+      return;
+    }
+    if (!ownerSecret) return;
+
+    const heartbeat = async () => {
+      if (!active || inFlight || expired) return;
+      inFlight = true;
+      try {
+        const { data, error } = await client.rpc("heartbeat_music_room", {
+          p_room_id: roomId,
+          p_owner_secret: ownerSecret
+        });
+        if (!active) return;
+        if (error) {
+          console.warn("PLAYMUSIC: ต่ออายุห้องไม่สำเร็จ", error);
+          return;
+        }
+        if (data !== true) {
+          expired = true;
+          setRoom(null);
+          setQueue([]);
+          setRoomDevices([]);
+          router.replace("/");
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void heartbeat();
+    timer = window.setInterval(() => { void heartbeat(); }, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void heartbeat();
+    };
+    window.addEventListener("focus", heartbeat);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearInterval(timer);
+      window.removeEventListener("focus", heartbeat);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [remote, roomId, router]);
+
 
   useEffect(() => {
     if (!remote || !roomId || !room) return;
