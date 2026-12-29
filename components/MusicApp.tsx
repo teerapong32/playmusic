@@ -9,6 +9,7 @@ import { Search, Check, Plus, Play, Pause, PlayCircle, Heart, SkipForward, Trash
 type Song = { id: string; video_id: string; title: string; channel: string; thumbnail: string; requested_by?: string; added_at?: string };
 type Room = { id: string; name: string; genre?: string; play_mode?: "normal" | "karaoke"; current_video_id: string | null; current_title: string | null; current_channel: string | null; current_thumbnail: string | null; current_requested_by?: string | null; is_playing: boolean; position_seconds: number };
 type SearchSong = { id: string; title: string; channel: string; thumbnail: string };
+type RoomDevice = { id: string; device_id: string; nickname: string; created_at: string; last_seen_at: string };
 const card = "glass rounded-2xl";
 const btn = "inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed";
 const primary = btn + " bg-violet-500 text-white hover:bg-violet-400 shadow-glow";
@@ -25,6 +26,11 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const [loadingRoom, setLoadingRoom] = useState(Boolean(roomId));
   const [query, setQuery] = useState("");
   const [requesterName, setRequesterName] = useState("");
+  const [deviceAuthorized, setDeviceAuthorized] = useState(!remote);
+  const [deviceBusy, setDeviceBusy] = useState(false);
+  const [deviceError, setDeviceError] = useState("");
+  const [roomDevices, setRoomDevices] = useState<RoomDevice[]>([]);
+  const [devicesLoading, setDevicesLoading] = useState(false);
   const [searchMode, setSearchMode] = useState<"normal" | "karaoke">("normal");
   const [results, setResults] = useState<SearchSong[]>([]);
   const [favorites, setFavorites] = useState<SearchSong[]>([]);
@@ -49,6 +55,52 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   const activeSong = useMemo(() => current ? ({ video_id: current, title: room?.current_title || "กำลังเล่นเพลง", channel: room?.current_channel || "", thumbnail: room?.current_thumbnail || "" }) : null, [current, room?.current_title, room?.current_channel, room?.current_thumbnail]);
   const remoteUrl = roomId ? getShareUrl("/remote/" + roomId) : "";
   const masterUrl = roomId ? getShareUrl("/room/" + roomId) : "";
+  const getRemoteCredentials = () => {
+    if (!roomId) return null;
+    try {
+      const deviceId = window.localStorage.getItem("playmusic-device-id-" + roomId);
+      const token = window.localStorage.getItem("playmusic-device-token-" + roomId);
+      return deviceId && token ? { deviceId, token } : null;
+    } catch { return null; }
+  };
+  const authorizeRemote = async () => {
+    if (!remote || !roomId) return true;
+    const credentials = getRemoteCredentials();
+    if (!credentials || !supabase) { setDeviceAuthorized(false); return false; }
+    const { data, error } = await supabase.rpc("validate_music_room_device", {
+      p_room_id: roomId, p_device_id: credentials.deviceId, p_token: credentials.token
+    });
+    const ok = !error && data === true;
+    setDeviceAuthorized(ok);
+    if (!ok) setDeviceError("รีโมตเครื่องนี้ไม่มีสิทธิ์ควบคุมแล้ว กรุณาติดต่อเจ้าของห้อง");
+    return ok;
+  };
+  const registerRemoteDevice = async () => {
+    if (!roomId || !supabase) return;
+    const nickname = requesterName.trim();
+    if (!nickname) { setDeviceError("กรุณาตั้งชื่อรีโมตก่อนเชื่อมต่อ"); return; }
+    setDeviceBusy(true); setDeviceError("");
+    try {
+      let credentials = getRemoteCredentials();
+      if (!credentials) {
+        const bytes = new Uint8Array(32); window.crypto.getRandomValues(bytes);
+        const token = Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
+        const deviceId = window.crypto.randomUUID();
+        credentials = { deviceId, token };
+      }
+      const { error } = await supabase.rpc("register_music_room_device", {
+        p_room_id: roomId, p_device_id: credentials.deviceId, p_nickname: nickname, p_token: credentials.token
+      });
+      if (error) throw error;
+      window.localStorage.setItem("playmusic-device-id-" + roomId, credentials.deviceId);
+      window.localStorage.setItem("playmusic-device-token-" + roomId, credentials.token);
+      window.localStorage.setItem("playmusic-requester-" + roomId, nickname);
+      setDeviceAuthorized(true); setDeviceError("");
+    } catch (error) {
+      setDeviceAuthorized(false);
+      setDeviceError(error instanceof Error ? error.message : "ลงทะเบียนรีโมตไม่สำเร็จ");
+    } finally { setDeviceBusy(false); }
+  };
 
   const loadRoom = useCallback(async () => {
     if (!supabase || !roomId) { setLoadingRoom(false); return; }
@@ -62,6 +114,39 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   }, [roomId]);
 
   useEffect(() => { loadRoom(); }, [loadRoom]);
+
+  useEffect(() => {
+    if (!remote || !roomId || !room) return;
+    void authorizeRemote();
+  }, [remote, roomId, room?.id]);
+
+  useEffect(() => {
+    if (remote || !roomId || !supabase) return;
+    let active = true;
+    const refresh = async () => {
+      const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
+      if (!ownerSecret) return;
+      setDevicesLoading(true);
+      const { data, error } = await supabase.rpc("list_music_room_devices", { p_room_id: roomId, p_owner_secret: ownerSecret });
+      if (active && !error && Array.isArray(data)) setRoomDevices(data as RoomDevice[]);
+      if (active) setDevicesLoading(false);
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 10000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [remote, roomId, room?.id]);
+
+  const revokeDevice = async (device: RoomDevice) => {
+    if (!supabase || !roomId) return;
+    if (!window.confirm("ยกเลิกสิทธิ์รีโมต \"" + device.nickname + "\" ใช่หรือไม่?")) return;
+    const ownerSecret = window.localStorage.getItem("playmusic-owner-key-" + roomId);
+    if (!ownerSecret) { alert("ไม่พบกุญแจเจ้าของห้องบนอุปกรณ์นี้"); return; }
+    const { data, error } = await supabase.rpc("revoke_music_room_device", {
+      p_room_id: roomId, p_device_row_id: device.id, p_owner_secret: ownerSecret
+    });
+    if (error || data !== true) { alert("ยกเลิกสิทธิ์ไม่สำเร็จ: " + (error?.message || "ไม่มีสิทธิ์")); return; }
+    setRoomDevices(previous => previous.filter(item => item.id !== device.id));
+  };
 
   // The main room window owns the event round. Closing it invalidates its QR
   // by deleting the room through an owner-key protected RPC. Guests never run
@@ -117,12 +202,13 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
 
   const sendScreenMode = async (mode: "normal" | "expanded" | "projector") => {
     const channel = volumeChannelRef.current;
-    if (!room || !channel || !volumeChannelReady) return;
+    if (!room || !channel || !volumeChannelReady || !(await authorizeRemote())) return;
     const result = await channel.send({ type: "broadcast", event: "screen", payload: { mode } });
     if (result !== "ok") console.error("PLAYMUSIC: ส่งคำสั่งปรับหน้าจอไม่สำเร็จ", result);
   };
 
   const sendVolume = async (nextVolume: number, nextMuted = muted) => {
+    if (!(await authorizeRemote())) return;
     const safeVolume = Math.max(0, Math.min(100, nextVolume));
     const channel = volumeChannelRef.current;
     if (!channel || !volumeChannelReady) return;
@@ -274,6 +360,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   };
   const addSong = async (song: SearchSong) => {
     if (!roomId || !room) { alert("รอบงานนี้ปิดแล้ว กรุณาสแกน QR Code รอบใหม่"); return; }
+    if (remote && !(await authorizeRemote())) return;
     const requestedBy = requesterName.trim() || (remote ? "" : "เจ้าของห้อง");
     if (!requestedBy) { alert("กรุณากรอกชื่อเล่นก่อนเพิ่มเพลง เพื่อให้รู้ว่าเป็นคิวของใคร"); return; }
     if (!supabase) { alert("ยังเชื่อมต่อ Supabase ไม่ได้ กรุณาตรวจสอบ Environment Variables และการ Deploy"); return; }
@@ -308,6 +395,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
       return;
     }
 
+    if (remote && !(await authorizeRemote())) return;
     // Reserve the popup synchronously during the click gesture. Navigate it
     // only after Supabase confirms the selected track, avoiding a stale
     // player page that loads before the room has been updated.
@@ -367,12 +455,14 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   };
   const setPlayback = async (playing: boolean) => {
     if (!supabase || !roomId || !room) return;
+    if (remote && !(await authorizeRemote())) return;
     await supabase.from("music_rooms").update({ is_playing: playing, updated_at: new Date().toISOString() }).eq("id", roomId);
     if (playing) playerRef.current?.playVideo?.(); else playerRef.current?.pauseVideo?.();
   };
   const advanceLockRef = useRef(false);
   const nextSong = async () => {
     if (!supabase || !roomId || !room || advanceLockRef.current) return;
+    if (remote && !(await authorizeRemote())) return;
     advanceLockRef.current = true;
     try {
       // Always read the latest queue from Supabase; React state can be stale
@@ -456,6 +546,7 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
   };
   const removeSong = async (id: string) => {
     if (!supabase || !roomId || !room || deletingSongIds.includes(id)) return;
+    if (remote && !(await authorizeRemote())) return;
     setDeletingSongIds(previous => [...previous, id]);
     const { data, error } = await supabase
       .from("music_queue")
@@ -534,11 +625,11 @@ export function MusicApp({ roomId, remote = false }: { roomId?: string; remote?:
           <p className="mt-3 text-[11px] leading-5 text-amber-200/80">หมายเหตุ: ต้องเปิดหน้าต่าง Player ค้างไว้ หากปิด Player เองหรือปิดเบราว์เซอร์ เพลงจะหยุดตามปกติ</p>
         </div>}
         {remote && <div className={card+" p-5"}><div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-violet-300"><Smartphone size={16}/> REMOTE CONTROL</div><h1 className="mt-3 text-2xl font-black">ควบคุมเพลงจากมือถือ</h1><p className="mt-1 text-sm text-slate-400">เพิ่มเพลงและจัดการคิวบนเครื่องเล่นหลักแบบเรียลไทม์</p><div className="mt-5 flex items-center gap-3 rounded-xl bg-white/[.04] p-3"><div className="h-14 w-14 overflow-hidden rounded-lg bg-slate-800">{activeSong?.thumbnail && <img src={activeSong.thumbnail} alt="" className="h-full w-full object-cover"/>}</div><div className="min-w-0 flex-1"><div className="text-[10px] text-violet-300">NOW PLAYING</div><div className="mt-1 truncate text-sm font-bold">{activeSong?.title || "ยังไม่มีเพลง"}</div><div className="truncate text-xs text-slate-500">{activeSong?.channel || "—"}</div></div></div><div className="mt-4 grid grid-cols-2 gap-2"><button className={primary} disabled={!current} onClick={()=>setPlayback(!room?.is_playing)}>{room?.is_playing ? <Pause size={17}/> : <Play size={17}/>} {room?.is_playing ? "หยุดชั่วคราว" : "เล่นเพลง"}</button><button className={secondary} disabled={!current && queue.length===0} onClick={nextSong}><SkipForward size={17}/> {current ? "เพลงถัดไป" : "เริ่มเพลงจากคิว"}</button></div><div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3"><div className="mb-3 flex items-center justify-between"><span className="flex items-center gap-2 text-sm font-semibold"><Volume2 size={17} className="text-violet-300"/> ระดับเสียงเครื่องเล่นหลัก</span><span className="text-sm font-bold tabular-nums text-violet-200">{muted ? "ปิดเสียง" : volume + "%"}</span></div><div className="flex items-center gap-2"><button className={iconBtn} aria-label={muted ? "เปิดเสียง" : "ปิดเสียง"} title={muted ? "เปิดเสียง" : "ปิดเสียง"} disabled={!volumeChannelReady} onClick={()=>sendVolume(volume, !muted)}>{muted ? <VolumeX size={18}/> : <Volume2 size={18}/>}</button><button className={iconBtn} aria-label="ลดเสียง" title="ลดเสียง" disabled={!volumeChannelReady} onClick={()=>sendVolume(Math.max(0, volume-10), false)}><Volume1 size={18}/></button><input aria-label="ระดับเสียง" className="range min-w-0 flex-1" type="range" min="0" max="100" step="5" value={volume} disabled={!volumeChannelReady} onChange={e=>sendVolume(Number(e.target.value), false)}/><button className={iconBtn} aria-label="เพิ่มเสียง" title="เพิ่มเสียง" disabled={!volumeChannelReady} onClick={()=>sendVolume(Math.min(100, volume+10), false)}><Volume2 size={18}/></button></div><p className="mt-2 text-[10px] text-slate-500">{volumeChannelReady ? "เชื่อมต่อเครื่องเล่นแล้ว · ปรับเสียงที่คอมพิวเตอร์ได้ทันที" : "กำลังเชื่อมต่อเครื่องเล่นหลัก… ปุ่มควบคุมจะพร้อมเมื่อเชื่อมต่อสำเร็จ"}</p><div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Monitor size={17} className="text-violet-300"/> ขนาดหน้าจอเครื่องเล่น</div><div className="grid grid-cols-3 gap-2"><button className={secondary+" !px-2 !py-3 text-xs"} disabled={!volumeChannelReady} onClick={()=>sendScreenMode("normal")}><Minimize2 size={16}/> ย่อจอ</button><button className={secondary+" !px-2 !py-3 text-xs"} disabled={!volumeChannelReady} onClick={()=>sendScreenMode("expanded")}><Maximize2 size={16}/> ขยายจอ</button><button className={primary+" !px-2 !py-3 text-xs"} disabled={!volumeChannelReady} onClick={()=>sendScreenMode("projector")}><Monitor size={16}/> โปรเจกเตอร์</button></div><p className="mt-2 text-[10px] text-slate-500">ส่งคำสั่งไปยังหน้าต่าง Player โดยไม่หยุดเพลงหรือรีเฟรชหน้า</p></div></div></div>}
-        <div className={card+" p-4 sm:p-5"}><div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><Search size={18} className="text-violet-300"/> ค้นหาเพลงจาก YouTube</h2><p className="mt-1 text-xs text-slate-500">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อเริ่มค้นหา</p></div><span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-300">YOUTUBE</span></div><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18}/><input value={query} onChange={e=>{setQuery(e.target.value);setAddedSongIds([]);}} placeholder="ค้นหาชื่อเพลง ศิลปิน หรือคำค้น..." className="w-full rounded-xl border border-white/10 bg-black/25 py-3.5 pl-11 pr-12 text-sm outline-none transition focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/10"/>{searching && <Loader2 className="absolute right-4 top-1/2 animate-spin text-violet-300" size={18}/>}</div><div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-xs font-semibold text-slate-400">โหมดค้นหา:</span><label className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition " + (searchMode === "normal" ? "border-violet-400/40 bg-violet-500/15 text-violet-200" : "border-white/10 bg-white/[.03] text-slate-400")}><input type="checkbox" checked={searchMode === "normal"} onChange={async () => { setSearchMode("normal"); if (supabase && roomId) await supabase.from("music_rooms").update({ play_mode: "normal" }).eq("id", roomId); }} className="accent-violet-400"/> เพลงทั่วไป</label><label className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition " + (searchMode === "karaoke" ? "border-fuchsia-400/40 bg-fuchsia-500/15 text-fuchsia-200" : "border-white/10 bg-white/[.03] text-slate-400")}><input type="checkbox" checked={searchMode === "karaoke"} onChange={async () => { setSearchMode("karaoke"); if (supabase && roomId) await supabase.from("music_rooms").update({ play_mode: "karaoke" }).eq("id", roomId); }} className="accent-fuchsia-400"/> คาราโอเกะ</label><span className="text-[10px] text-slate-500">{searchMode === "karaoke" ? "ค้นหาโดยเพิ่มคำว่า คาราโอเกะ" : "ค้นหาชื่อเพลงและศิลปินตามปกติ"}</span></div>{searchError && <p className="mt-3 text-sm text-rose-300">{searchError}</p>}{query.trim().length > 0 && query.trim().length < 3 && <p className="mt-3 text-xs text-amber-300">กรุณาพิมพ์เพิ่มอีก {3-query.trim().length} ตัวอักษร</p>}<div className="mt-4 space-y-2">{remote && <div className="rounded-xl border border-violet-400/20 bg-violet-500/[.08] p-3"><label htmlFor="requester-name" className="mb-2 block text-sm font-semibold text-violet-100">ชื่อเล่นของคุณ <span className="text-rose-300">*</span></label><input id="requester-name" value={requesterName} onChange={event => { const value = event.target.value.slice(0, 24); setRequesterName(value); try { window.localStorage.setItem("playmusic-requester-" + roomId, value); } catch { /* Keep the name in component state. */ } }} maxLength={24} placeholder="เช่น น้องฟ้า, พี่เอก" className="w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-violet-400/60"/><p className="mt-1.5 text-[11px] text-slate-400">ชื่อเล่นนี้จะแสดงข้างเพลงในคิว เพื่อให้รู้ว่าใครเป็นคนขอ</p></div>}{results.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.04]"><img src={song.thumbnail} alt="" className="h-14 w-24 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel}</div></div><button className={iconBtn+" text-amber-300"} onClick={()=>toggleFavorite(song)} title={favorites.some(item=>item.id===song.id)?"นำออกจากรายการโปรด":"บันทึกรายการโปรด"}><Heart size={17} fill={favorites.some(item=>item.id===song.id)?"currentColor":"none"}/></button><button className={secondary+" !px-3"} onClick={()=>addSong(song)} disabled={addingSongIds.includes(song.id)||addedSongIds.includes(song.id)} title="เพิ่มเข้าคิว">{addingSongIds.includes(song.id) ? <Loader2 size={17} className="animate-spin"/> : addedSongIds.includes(song.id) ? <Check size={17}/> : <Plus size={17}/>}<span className="hidden sm:inline">{addingSongIds.includes(song.id) ? "กำลังเพิ่ม" : addedSongIds.includes(song.id) ? "เพิ่มแล้ว" : "เพิ่ม"}</span></button><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นเพลงนี้ทันที"><PlayCircle size={17}/><span>เล่นเลย</span></button></div>)}{!searching && query.trim().length>=3 && results.length===0 && !searchError && <p className="py-6 text-center text-sm text-slate-500">ไม่พบเพลง ลองค้นหาด้วยคำอื่น</p>}</div>{!remote && <div className="mt-5 border-t border-white/10 pt-4"><div className="mb-3 flex items-center justify-between"><h3 className="flex items-center gap-2 text-sm font-bold"><Heart size={16} className="text-rose-300"/> รายการโปรด</h3><span className="text-xs text-slate-500">{favorites.length} เพลง</span></div>{favorites.length ? <div className="space-y-2">{favorites.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl bg-white/[.035] p-2"><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นทันที"><Play size={15}/></button><button className={iconBtn+" text-rose-300"} onClick={()=>toggleFavorite(song)} title="นำออกจากรายการโปรด"><Heart size={16} fill="currentColor"/></button></div>)}</div> : <p className="rounded-xl border border-dashed border-white/10 py-5 text-center text-xs text-slate-500">กดรูปหัวใจที่เพลง เพื่อบันทึกไว้ที่นี่</p>}</div>}</div>
+        <div className={card+" p-4 sm:p-5"}><div className="mb-4 flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><Search size={18} className="text-violet-300"/> ค้นหาเพลงจาก YouTube</h2><p className="mt-1 text-xs text-slate-500">พิมพ์อย่างน้อย 3 ตัวอักษรเพื่อเริ่มค้นหา</p></div><span className="rounded-lg bg-red-500/10 px-2 py-1 text-[10px] font-bold text-red-300">YOUTUBE</span></div><div className="relative"><Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18}/><input value={query} onChange={e=>{setQuery(e.target.value);setAddedSongIds([]);}} placeholder="ค้นหาชื่อเพลง ศิลปิน หรือคำค้น..." className="w-full rounded-xl border border-white/10 bg-black/25 py-3.5 pl-11 pr-12 text-sm outline-none transition focus:border-violet-400/60 focus:ring-2 focus:ring-violet-500/10"/>{searching && <Loader2 className="absolute right-4 top-1/2 animate-spin text-violet-300" size={18}/>}</div><div className="mt-3 flex flex-wrap items-center gap-3"><span className="text-xs font-semibold text-slate-400">โหมดค้นหา:</span><label className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition " + (searchMode === "normal" ? "border-violet-400/40 bg-violet-500/15 text-violet-200" : "border-white/10 bg-white/[.03] text-slate-400")}><input type="checkbox" checked={searchMode === "normal"} onChange={async () => { setSearchMode("normal"); if (supabase && roomId) await supabase.from("music_rooms").update({ play_mode: "normal" }).eq("id", roomId); }} className="accent-violet-400"/> เพลงทั่วไป</label><label className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition " + (searchMode === "karaoke" ? "border-fuchsia-400/40 bg-fuchsia-500/15 text-fuchsia-200" : "border-white/10 bg-white/[.03] text-slate-400")}><input type="checkbox" checked={searchMode === "karaoke"} onChange={async () => { setSearchMode("karaoke"); if (supabase && roomId) await supabase.from("music_rooms").update({ play_mode: "karaoke" }).eq("id", roomId); }} className="accent-fuchsia-400"/> คาราโอเกะ</label><span className="text-[10px] text-slate-500">{searchMode === "karaoke" ? "ค้นหาโดยเพิ่มคำว่า คาราโอเกะ" : "ค้นหาชื่อเพลงและศิลปินตามปกติ"}</span></div>{searchError && <p className="mt-3 text-sm text-rose-300">{searchError}</p>}{query.trim().length > 0 && query.trim().length < 3 && <p className="mt-3 text-xs text-amber-300">กรุณาพิมพ์เพิ่มอีก {3-query.trim().length} ตัวอักษร</p>}<div className="mt-4 space-y-2">{remote && <div className="rounded-xl border border-violet-400/20 bg-violet-500/[.08] p-3"><label htmlFor="requester-name" className="mb-2 block text-sm font-semibold text-violet-100">ชื่อเล่นของคุณ <span className="text-rose-300">*</span></label><input id="requester-name" value={requesterName} onChange={event => { const value = event.target.value.slice(0, 24); setRequesterName(value); try { window.localStorage.setItem("playmusic-requester-" + roomId, value); } catch { /* Keep the name in component state. */ } }} maxLength={24} placeholder="เช่น น้องฟ้า, พี่เอก" className="w-full rounded-xl border border-white/10 bg-black/25 px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus:border-violet-400/60"/><p className="mt-1.5 text-[11px] text-slate-400">ตั้งชื่อให้รีโมตเครื่องนี้ เพื่อให้เจ้าของห้องแยกอุปกรณ์ได้</p><button type="button" onClick={registerRemoteDevice} disabled={deviceBusy || !requesterName.trim()} className={primary+" mt-3 w-full"}>{deviceBusy ? <Loader2 size={16} className="animate-spin"/> : <Smartphone size={16}/>} {deviceBusy ? "กำลังเชื่อมต่อ..." : deviceAuthorized ? "บันทึกชื่อรีโมต" : "ลงทะเบียนรีโมต"}</button>{deviceError && <p role="alert" className="mt-2 text-xs text-rose-300">{deviceError}</p>}{deviceAuthorized && <p className="mt-2 text-xs text-emerald-300">รีโมตนี้ลงทะเบียนแล้วและพร้อมใช้งาน</p>}</div>}{results.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.04]"><img src={song.thumbnail} alt="" className="h-14 w-24 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-sm font-semibold">{song.title}</div><div className="mt-1 truncate text-xs text-slate-500">{song.channel}</div></div><button className={iconBtn+" text-amber-300"} onClick={()=>toggleFavorite(song)} title={favorites.some(item=>item.id===song.id)?"นำออกจากรายการโปรด":"บันทึกรายการโปรด"}><Heart size={17} fill={favorites.some(item=>item.id===song.id)?"currentColor":"none"}/></button><button className={secondary+" !px-3"} onClick={()=>addSong(song)} disabled={addingSongIds.includes(song.id)||addedSongIds.includes(song.id)} title="เพิ่มเข้าคิว">{addingSongIds.includes(song.id) ? <Loader2 size={17} className="animate-spin"/> : addedSongIds.includes(song.id) ? <Check size={17}/> : <Plus size={17}/>}<span className="hidden sm:inline">{addingSongIds.includes(song.id) ? "กำลังเพิ่ม" : addedSongIds.includes(song.id) ? "เพิ่มแล้ว" : "เพิ่ม"}</span></button><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นเพลงนี้ทันที"><PlayCircle size={17}/><span>เล่นเลย</span></button></div>)}{!searching && query.trim().length>=3 && results.length===0 && !searchError && <p className="py-6 text-center text-sm text-slate-500">ไม่พบเพลง ลองค้นหาด้วยคำอื่น</p>}</div>{!remote && <div className="mt-5 border-t border-white/10 pt-4"><div className="mb-3 flex items-center justify-between"><h3 className="flex items-center gap-2 text-sm font-bold"><Heart size={16} className="text-rose-300"/> รายการโปรด</h3><span className="text-xs text-slate-500">{favorites.length} เพลง</span></div>{favorites.length ? <div className="space-y-2">{favorites.map(song=><div key={song.id} className="flex items-center gap-3 rounded-xl bg-white/[.035] p-2"><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div></div><button className={primary+" !px-3"} onClick={()=>playSongNow(song)} title="เล่นทันที"><Play size={15}/></button><button className={iconBtn+" text-rose-300"} onClick={()=>toggleFavorite(song)} title="นำออกจากรายการโปรด"><Heart size={16} fill="currentColor"/></button></div>)}</div> : <p className="rounded-xl border border-dashed border-white/10 py-5 text-center text-xs text-slate-500">กดรูปหัวใจที่เพลง เพื่อบันทึกไว้ที่นี่</p>}</div>}</div>
       </section>
       <aside className="space-y-5">
         <div className={card+" p-4"}><div className="flex items-center justify-between"><div><h2 className="flex items-center gap-2 font-bold"><ListMusic size={18} className="text-violet-300"/> คิวเพลง</h2><p className="mt-1 text-xs text-slate-500">{queue.length} เพลงรอเล่น</p></div><span className="rounded-full bg-violet-400/10 px-3 py-1 text-xs text-violet-200">AUTO QUEUE</span></div><div className="mt-4 space-y-2">{queue.map((song,index)=><div key={song.id} className="group flex items-center gap-3 rounded-xl bg-white/[.035] p-2.5"><span className="w-4 text-center text-xs tabular-nums text-slate-600">{index+1}</span><img src={song.thumbnail} alt="" className="h-12 w-16 rounded-lg object-cover"/><div className="min-w-0 flex-1"><div className="line-clamp-2 text-xs font-semibold leading-5">{song.title}</div><div className="mt-1 truncate text-[10px] text-slate-500">{song.channel}</div><div className="mt-1 text-[10px] font-semibold text-violet-300">ขอโดย: {song.requested_by || "ไม่ระบุชื่อ"}</div></div><button className="rounded-lg p-2 text-rose-300 hover:bg-rose-400/10 hover:text-rose-200 disabled:cursor-wait disabled:opacity-40" onClick={()=>removeSong(song.id)} disabled={deletingSongIds.includes(song.id)} title="นำออกจากคิว" aria-label={"ลบเพลง "+song.title}>{deletingSongIds.includes(song.id) ? <Loader2 size={15} className="animate-spin"/> : <Trash2 size={15}/>}</button></div>)}{queue.length===0 && <div className="rounded-xl border border-dashed border-white/10 py-9 text-center"><ListMusic className="mx-auto text-slate-700" size={28}/><p className="mt-2 text-sm text-slate-500">ยังไม่มีเพลงในคิว</p><p className="mt-1 text-xs text-slate-600">ค้นหาเพลงแล้วกด + เพื่อเพิ่ม</p></div>}</div></div>
-        {!remote && <div className={card+" p-4"}><div className="flex items-center gap-2 font-bold"><QrCode size={18} className="text-violet-300"/> เชื่อมต่ออุปกรณ์</div><div className="mt-3 flex items-center gap-3"><div className="rounded-lg bg-white p-2"><QRCodeSVG value={remoteUrl} size={86}/></div><div className="min-w-0"><p className="text-sm font-semibold">สแกน QR เพื่อรีโมต</p><p className="mt-1 text-xs leading-5 text-slate-500">มือถือทุกเครื่องสามารถเข้าร่วมห้องและเพิ่มเพลงได้</p><button className="mt-2 text-xs font-semibold text-violet-300 hover:text-violet-200" onClick={()=>copyLink(remoteUrl)}>{copied ? "คัดลอกแล้ว ✓" : "คัดลอกลิงก์รีโมต"}</button></div></div></div>}
+        {!remote && <div className={card+" p-4"}><div className="flex items-center justify-between gap-2 font-bold"><span className="flex items-center gap-2"><Smartphone size={18} className="text-violet-300"/> รีโมตที่เชื่อมต่อ</span><span className="text-xs font-normal text-slate-500">{devicesLoading ? "กำลังโหลด..." : roomDevices.length+" เครื่อง"}</span></div><div className="mt-3 space-y-2">{roomDevices.map(device=><div key={device.id} className="flex items-center gap-2 rounded-xl bg-white/[.04] p-3"><div className="grid h-9 w-9 place-items-center rounded-lg bg-violet-500/15 text-violet-200"><Smartphone size={17}/></div><div className="min-w-0 flex-1"><div className="truncate text-sm font-semibold">{device.nickname}</div><div className="text-[10px] text-slate-500">เชื่อมต่อเมื่อ {new Date(device.created_at).toLocaleString("th-TH")}</div></div><button className="rounded-lg border border-rose-400/20 px-2.5 py-2 text-xs text-rose-300 hover:bg-rose-500/10" onClick={()=>revokeDevice(device)}>เตะออก</button></div>)}{!roomDevices.length && <p className="rounded-xl border border-dashed border-white/10 p-3 text-center text-xs text-slate-500">ยังไม่มีรีโมตลงทะเบียน</p>}</div><div className="mt-5 border-t border-white/10 pt-4"><div className="flex items-center gap-2 font-bold"><QrCode size={18} className="text-violet-300"/> เชื่อมต่ออุปกรณ์</div><div className="mt-3 flex items-center gap-3"><div className="rounded-lg bg-white p-2"><QRCodeSVG value={remoteUrl} size={86}/></div><div className="min-w-0"><p className="text-sm font-semibold">สแกน QR เพื่อรีโมต</p><p className="mt-1 text-xs leading-5 text-slate-500">มือถือทุกเครื่องสามารถเข้าร่วมห้องและเพิ่มเพลงได้</p><button className="mt-2 text-xs font-semibold text-violet-300 hover:text-violet-200" onClick={()=>copyLink(remoteUrl)}>{copied ? "คัดลอกแล้ว ✓" : "คัดลอกลิงก์รีโมต"}</button></div></div></div>}
         <div className="rounded-2xl border border-violet-400/10 bg-gradient-to-br from-violet-500/10 to-cyan-500/5 p-4"><div className="flex items-center gap-2 text-sm font-bold"><Sparkles size={16} className="text-violet-300"/> PLAYMUSIC TIP</div><p className="mt-2 text-xs leading-6 text-slate-400">เปิดหน้าเครื่องเล่นหลักค้างไว้ แล้วใช้มือถือสแกน QR เพื่อเพิ่มเพลงได้โดยไม่ต้องเดินไปหน้าเครื่องเล่น</p></div>
       </aside>
     </div>
